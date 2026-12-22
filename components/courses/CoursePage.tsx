@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useApp } from "@/components/providers/AppProviders";
@@ -84,7 +85,7 @@ export default function CoursePage({ slug }: { slug: string }) {
           <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
             className="relative">
             {heroPhoto
-              ? <Image src={heroPhoto} alt={course.title} width={1100} height={560} priority
+              ? <Image src={asset(heroPhoto)} alt={course.title} width={1100} height={560} priority
                   className="blob-photo-2 aspect-[2/1.25] w-full object-cover shadow-card" />
               : <div className={`h-80 rounded-[2rem] bg-gradient-to-br ${course.color} p-5 shadow-card sm:h-96`}><div className="h-full rounded-3xl bg-white/95 p-4"><CourseAnimation kind={course.animation} /></div></div>}
             <div className="card-demo absolute -bottom-5 start-6 flex items-center gap-3 rounded-2xl bg-white px-5 py-3.5">
@@ -131,7 +132,7 @@ export default function CoursePage({ slug }: { slug: string }) {
                           {i + 1}
                         </span>
                         {photo
-                          ? <Image src={photo} alt={level.title} width={520} height={360} className="h-40 w-full object-cover transition duration-700 group-hover:scale-105" />
+                          ? <Image src={asset(photo)} alt={level.title} width={520} height={360} className="h-40 w-full object-cover transition duration-700 group-hover:scale-105" />
                           : <div className={`h-40 bg-gradient-to-br ${course.color}`} />}
                         <div className="flex flex-1 flex-col p-5">
                           {level.track && <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-brand-600">{level.track}</p>}
@@ -177,7 +178,7 @@ export default function CoursePage({ slug }: { slug: string }) {
                     </li>
                   ))}
                 </ul>
-                <Image src="/images/gain-photo.jpg" alt="" width={560} height={190} className="mt-7 h-32 w-full rounded-2xl object-cover" />
+                <Image src={asset("/images/gain-photo.jpg")} alt="" width={560} height={190} className="mt-7 h-32 w-full rounded-2xl object-cover" />
                 <p className="mt-3 font-bold leading-snug">{t.courses.learnByDoing}</p>
                 <Link href={`/booking?type=trial&course=${course.slug}`}
                   className="mt-6 block rounded-full border-2 border-white/70 py-3.5 text-center font-bold transition hover:bg-brand-500 hover:border-brand-500">

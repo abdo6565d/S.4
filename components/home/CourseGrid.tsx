@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useApp } from "@/components/providers/AppProviders";
@@ -40,7 +41,7 @@ export function CourseCard({ course, index = 0 }: { course: Course; index?: numb
       className="group card-demo flex flex-col overflow-hidden rounded-[1.4rem] bg-white ring-1 ring-navy-100/60 transition-shadow hover:shadow-glow">
       <div className="relative h-40 overflow-hidden">
         {photo
-          ? <Image src={photo} alt={course.title} width={640} height={270} className="h-full w-full object-cover transition duration-700 group-hover:scale-110" />
+          ? <Image src={asset(photo)} alt={course.title} width={640} height={270} className="h-full w-full object-cover transition duration-700 group-hover:scale-110" />
           : <div className={`h-full bg-gradient-to-br ${course.color} p-3`}><div className="h-full rounded-2xl bg-white/95 p-2"><CourseAnimation kind={course.animation} /></div></div>}
         <span aria-hidden className="absolute start-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-navy-900/35 text-lg font-extrabold text-white ring-2 ring-white/80 backdrop-blur-sm">
           {ICON[course.slug] ?? "⚙"}

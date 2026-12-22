@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { useApp } from "@/components/providers/AppProviders";
@@ -47,7 +48,7 @@ export default function Hero() {
           </motion.div>
           <div className="mt-11 flex flex-wrap items-center gap-x-7 gap-y-4">
             <span className="flex items-center gap-3">
-              <Image src="/images/avatars.jpg" alt="" width={104} height={40} className="h-10 w-auto rounded-full object-cover ring-2 ring-white" />
+              <Image src={asset("/images/avatars.jpg")} alt="" width={104} height={40} className="h-10 w-auto rounded-full object-cover ring-2 ring-white" />
               <span className="max-w-[180px] text-sm font-semibold leading-snug text-navy-900">{t.hero.projectBased}</span>
             </span>
             <span className="hidden h-10 w-px bg-navy-100 sm:block" />
@@ -60,7 +61,7 @@ export default function Hero() {
         <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
           className="relative mx-auto w-full max-w-[680px]">
           <div aria-hidden className="absolute -inset-3 blob-photo bg-gradient-to-br from-navy-50 via-white to-brand-50" />
-          <Image src="/images/hero-kids.jpg" alt="MindForge students building a robot, coding a game and designing in 3D"
+          <Image src={asset("/images/hero-kids.jpg")} alt="MindForge students building a robot, coding a game and designing in 3D"
             width={1050} height={515} priority
             className="blob-photo relative aspect-[2/1.18] w-full object-cover shadow-card" />
           {chips.map((chip) => (
