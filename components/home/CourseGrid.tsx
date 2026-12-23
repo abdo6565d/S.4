@@ -30,8 +30,6 @@ const ICON: Record<string, string> = {
 
 export function CourseCard({ course, index = 0 }: { course: Course; index?: number }) {
   const { t, lang } = useApp();
-  const { store } = useStore();
-  const s = store.settings;
   const photo = PHOTOS[course.slug];
   return (
     <motion.article
@@ -48,10 +46,10 @@ export function CourseCard({ course, index = 0 }: { course: Course; index?: numb
         </span>
       </div>
       <div className="flex flex-1 flex-col p-5">
-        <h3 className="text-[17px] font-extrabold leading-snug text-navy-900">
-          {course.title} <span className="whitespace-nowrap">— {course.levels.some((l) => l.track) ? `${t.courses.ages} ${course.ages}` : `${course.levels.length} ${t.courses.levels}`}</span>
+        <h3 className="text-lg font-extrabold leading-snug text-navy-900">
+          {course.title} <span className="text-brand-500">{t.courses.journey}</span>
         </h3>
-        <p className="mt-2 text-sm font-semibold text-navy-800">🕐 {s.sessions_per_level} {t.courses.sessionsWeek}</p>
+        <p className="mt-0.5 text-[13px] font-medium text-navy-700/60">{course.levels.length} {t.courses.levels}</p>
         <p className="mt-1 text-sm text-navy-700/85">{t.courses.ages} {course.ages} · {lang === "ar" ? course.tagline_ar : course.tagline}</p>
         <p className="mt-2.5 font-extrabold text-navy-900">🏷 <PriceLabel /></p>
         <Link href={`/courses/${course.slug}`}
