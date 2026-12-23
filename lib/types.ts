@@ -1,12 +1,13 @@
 export type Lang = "en" | "ar";
-export type Region = "egypt" | "gulf";
 
 export interface Level {
   title: string;
   description: string;
   description_ar?: string;
   final_project: string;
+  final_project_ar?: string; // what the project does, in Arabic
   track?: string; // age-track name for Web / 3D courses
+  track_ar?: string;
 }
 export interface Course {
   id: string;
@@ -38,7 +39,7 @@ export type BookingStatus = "new" | "contacted" | "confirmed" | "cancelled";
 export interface AvailabilitySlot { day: string; from: string; to: string; }
 export interface Booking {
   id: string; parent_name: string; phone: string; student_age: number;
-  course_slug: string; level_title: string; region: Region; currency: string;
+  course_slug: string; level_title: string; currency: string;
   price_snapshot: number; status: BookingStatus; created_at: string;
   booking_type: "trial" | "level";
   availability: AvailabilitySlot[];
@@ -48,15 +49,21 @@ export interface Booking {
 export interface Settings {
   sessions_per_level: number; sessions_per_week: number; session_minutes: number;
   price_egypt: number; currency_egypt: string; price_per_session_egypt: number;
-  price_gulf: number; currency_gulf: string;
   contact_email: string; contact_phone: string;
   delivery_mode: "online" | "in-person" | "both";
   default_group_capacity?: number; // max students per group (confirmed: 6)
 }
 export interface MediaItem { id: string; name: string; url: string; created_at: string; }
+export interface StudentProject {
+  id: string; title: string; description: string;
+  media_type: "image" | "video";
+  media_url: string; // uploaded file as data URL, or an external image/video URL
+  created_at: string;
+}
 export interface StoreShape {
   posts: Post[]; partners: Partner[]; courses: Course[];
   results: ResultItem[]; bookings: Booking[]; media: MediaItem[]; settings: Settings;
+  studentProjects: StudentProject[];
 }
 
 /* ---------- Operations (Phase 2: schedule / students / instructors / payments) ---------- */
@@ -68,7 +75,7 @@ export interface Instructor {
 }
 export interface Student {
   id: string; name: string; age: number; parent_name: string; phone: string;
-  region: Region; status: "active" | "paused" | "inactive"; notes: string; created_at: string;
+  status: "active" | "paused" | "inactive"; notes: string; created_at: string;
 }
 export interface ClassGroup {
   id: string; name: string; course_slug: string; level_title: string;
@@ -79,7 +86,7 @@ export interface ClassGroup {
 export interface Enrollment {
   id: string; student_id: string; group_id: string; // "" = not assigned to a group yet
   course_slug: string; level_title: string;
-  price: number; currency: string; // price snapshot (Egypt 1400 EGP / Gulf 100 USD default)
+  price: number; currency: string; // price snapshot in EGP
   status: "active" | "completed" | "dropped"; start_date: string; notes: string; created_at: string;
 }
 export interface AttendanceRecord {
