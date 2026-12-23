@@ -1,15 +1,20 @@
 "use client";
 /**
- * صفحة الحجوزات (أدمن) — النسخة الخفيفة.
- * الحجوزات بتتقرأ من Google Sheet عن طريق Apps Script، ومحمية بمفتاح
- * أدمن بيكتبه عبد الرحمن هنا وبيتخزن في متصفحه بس (localStorage)،
- * ومش موجود في كود الموقع العام. السكربت بيتحقق من المفتاح قبل ما
- * يرجع أي بيانات، فحتى لو حد عرف رابط الصفحة مش هيشوف الحجوزات.
+ * صفحة الأدمن (حجوزات + مشاريع طلابنا) — النسخة الخفيفة.
+ *
+ * وضعين للدخول:
+ * 1) Supabase متظبط: تسجيل دخول بالإيميل والباسورد (حساب الأدمن اللي
+ *    اتعمل في Supabase)، والحجوزات بتتقرأ من قاعدة البيانات. الحجوزات
+ *    القديمة اللي في Google Sheet بس تقدر تدمجها بمفتاح الشيت من زرار
+ *    «دمج حجوزات الشيت» جوه الصفحة.
+ * 2) Supabase مش متظبط (الاحتياطي الحالي): مفتاح أدمن الشيت (ADMIN_TOKEN)
+ *    زي ما هو بالظبط، والحجوزات من Google Sheet.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  fetchBookings, updateBookingStatus, isSheetConfigured, type BookingRecord,
+  fetchBookings, fetchBookingsFromSupabase, updateBookingStatus, isSheetConfigured, type BookingRecord,
 } from "@/lib/booking/submit";
+import { isSupabaseConfigured, adminSignIn, adminSignOut, hasAdminSession } from "@/lib/supabase/client";
 import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
 
 const TOKEN_KEY = "mindforge-admin-token";
@@ -22,6 +27,11 @@ const STATUS_CLS: Record<string, string> = {
 };
 
 export default function AdminBookingsPage() {
+  const supabaseMode = isSupabaseConfigured();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [sheetToken, setSheetToken] = useState("");
+  const [showSheetMerge, setShowSheetMerge] = useState(false);
   const [token, setToken] = useState("");
   const [unlocked, setUnlocked] = useState(false);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
@@ -47,11 +57,62 @@ export default function AdminBookingsPage() {
     }
   }, []);
 
+  const loadFromSupabase = useCallback(async () => {
+    setState("loading"); setError("");
+    try {
+      const list = await fetchBookingsFromSupabase();
+      setBookings([...list].sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt)));
+      setUnlocked(true);
+      setState("idle");
+    } catch {
+      setState("error");
+      setError("مش قادر أجيب الحجوزات من Supabase. راجع إنك مسجل دخولك وإن جدول bookings اتعمل من ملف schema.sql.");
+    }
+  }, []);
+
+  async function loginWithEmail() {
+    setState("loading"); setError("");
+    try {
+      await adminSignIn(email, password);
+      await loadFromSupabase();
+    } catch {
+      setState("error");
+      setError("الإيميل أو الباسورد غلط. راجع حساب الأدمن اللي عملته في Supabase > Authentication > Users.");
+    }
+  }
+
+  /** دمج الحجوزات القديمة من Google Sheet فوق حجوزات Supabase (من غير تكرار). */
+  async function mergeSheetBookings() {
+    setState("loading"); setError("");
+    try {
+      const sheetList = await fetchBookings(sheetToken);
+      localStorage.setItem(TOKEN_KEY, sheetToken);
+      setToken(sheetToken);
+      setBookings((current) => {
+        const seen = new Set(current.map((b) => b.id));
+        const merged = [...current, ...sheetList.filter((b) => !seen.has(b.id))];
+        return merged.sort((a, b) => +new Date(b.submittedAt) - +new Date(a.submittedAt));
+      });
+      setShowSheetMerge(false);
+      setState("idle");
+    } catch {
+      setState("error");
+      setError("مفتاح الشيت غلط أو مش قادر أوصل للشيت. راجع ADMIN_TOKEN.");
+    }
+  }
+
   useEffect(() => {
     const saved = localStorage.getItem(TOKEN_KEY) || "";
-    if (saved) { setToken(saved); void load(saved); }
-    else if (!isSheetConfigured()) void load("");
-  }, [load]);
+    if (saved) { setToken(saved); setSheetToken(saved); }
+    if (supabaseMode) {
+      // لو الجلسة لسه محفوظة في المتصفح نفتح على طول من غير ما يكتب الباسورد تاني.
+      void hasAdminSession().then((ok) => { if (ok) void loadFromSupabase(); });
+    } else if (saved) {
+      void load(saved);
+    } else if (!isSheetConfigured()) {
+      void load("");
+    }
+  }, [load, loadFromSupabase, supabaseMode]);
 
   const courses = useMemo(() => ["الكل", ...Array.from(new Set(bookings.map((b) => b.course)))], [bookings]);
   const visible = bookings.filter((b) =>
@@ -62,14 +123,35 @@ export default function AdminBookingsPage() {
 
   async function changeStatus(id: string, status: string) {
     setBookings((list) => list.map((b) => (b.id === id ? { ...b, status } : b)));
-    try { await updateBookingStatus(id, status, token); } catch { /* هتتظبط مع أول تحديث */ }
+    try { await updateBookingStatus(id, status, supabaseMode ? sheetToken : token); } catch { /* هتتظبط مع أول تحديث */ }
   }
 
   if (!unlocked) {
     return (
       <main dir="rtl" className="mx-auto max-w-md px-4 py-20">
         <div className="rounded-[1.8rem] bg-white p-8 shadow ring-1 ring-navy-100/70">
-          <h1 className="text-2xl font-extrabold text-navy-900">🔐 حجوزات MindForge</h1>
+          <h1 className="text-2xl font-extrabold text-navy-900">🔐 أدمن MindForge</h1>
+          {supabaseMode ? (
+            <>
+              <p className="mt-2 font-medium text-navy-700/85">
+                سجل دخولك بإيميل وباسورد حساب الأدمن اللي عملته في Supabase.
+              </p>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                placeholder="إيميل الأدمن" dir="ltr"
+                className="mt-5 w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 text-left font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" />
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void loginWithEmail(); }}
+                placeholder="الباسورد" dir="ltr"
+                className="mt-3 w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 text-left font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" />
+              {state === "error" && <p className="mt-4 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+              <button disabled={state === "loading" || !email || !password}
+                onClick={() => void loginWithEmail()}
+                className="mt-5 w-full rounded-full bg-brand-500 py-4 text-lg font-extrabold text-white shadow-glow transition hover:bg-brand-600 disabled:opacity-50">
+                {state === "loading" ? "جاري تسجيل الدخول…" : "تسجيل الدخول"}
+              </button>
+            </>
+          ) : (
+          <>
           <p className="mt-2 font-medium text-navy-700/85">
             اكتب مفتاح الأدمن اللي حطيته في كود Apps Script (ADMIN_TOKEN).
             المفتاح بيتخزن في متصفحك بس.
@@ -84,6 +166,8 @@ export default function AdminBookingsPage() {
             className="mt-5 w-full rounded-full bg-brand-500 py-4 text-lg font-extrabold text-white shadow-glow transition hover:bg-brand-600 disabled:opacity-50">
             {state === "loading" ? "جاري التحميل…" : "افتح الحجوزات"}
           </button>
+          </>
+          )}
         </div>
       </main>
     );
@@ -97,9 +181,15 @@ export default function AdminBookingsPage() {
           {newCount > 0 && <span className="ms-2 rounded-full bg-brand-500 px-3 py-1 text-sm font-extrabold text-white">{newCount} جديد</span>}
         </h1>
         <div className="flex gap-2">
-          <button onClick={() => void load(token)} className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">↻ تحديث</button>
-          <button onClick={() => { localStorage.removeItem(TOKEN_KEY); setUnlocked(false); setToken(""); }}
-            className="rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">قفل</button>
+          <button onClick={() => void (supabaseMode ? loadFromSupabase() : load(token))} className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">↻ تحديث</button>
+          {supabaseMode && isSheetConfigured() && (
+            <button onClick={() => setShowSheetMerge((v) => !v)} className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">دمج حجوزات الشيت</button>
+          )}
+          <button onClick={() => {
+              if (supabaseMode) void adminSignOut();
+              localStorage.removeItem(TOKEN_KEY); setUnlocked(false); setToken(""); setSheetToken(""); setPassword("");
+            }}
+            className="rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">{supabaseMode ? "تسجيل خروج" : "قفل"}</button>
         </div>
       </div>
 
@@ -113,6 +203,20 @@ export default function AdminBookingsPage() {
           🏆 مشاريع طلابنا
         </button>
       </div>
+
+      {supabaseMode && showSheetMerge && tab === "bookings" && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 ring-1 ring-navy-100/70">
+          <p className="font-semibold text-navy-800">الحجوزات القديمة اللي اتسجلت في Google Sheet قبل Supabase:</p>
+          <input type="password" value={sheetToken} onChange={(e) => setSheetToken(e.target.value)}
+            placeholder="مفتاح الشيت (ADMIN_TOKEN)" dir="ltr"
+            className="min-w-56 flex-1 rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-2.5 text-left font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100" />
+          <button disabled={!sheetToken || state === "loading"} onClick={() => void mergeSheetBookings()}
+            className="rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50">
+            ادمج الحجوزات
+          </button>
+          {state === "error" && <p className="w-full rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+        </div>
+      )}
 
       {tab === "projects" ? (
         <div className="mt-6"><StudentProjectsManager /></div>
