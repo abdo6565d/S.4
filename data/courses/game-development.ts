@@ -1,16 +1,16 @@
 import type { Course } from "@/lib/types";
 export const gameDevelopment: Course = {
   id: "game-development", slug: "game-development", title: "Game Development",
-  tagline: "From block coding to your own 3D game in Unity",
-  tagline_ar: "من البرمجة بالبلوكات للعبة ثلاثية الأبعاد من صنعك في Unity",
-  ages: "9+", color: "from-violet-700 to-fuchsia-500", accent: "#8b5cf6",
+  tagline: "He starts by making simple games and ends with a complete 3D game of his own design.",
+  tagline_ar: "يبدأ بصناعة ألعاب بسيطة، ويوصل في النهاية للعبة ثلاثية الأبعاد كاملة من تصميمه.",
+  ages: "7+", color: "from-violet-700 to-fuchsia-500", accent: "#8b5cf6",
   animation: "game", active: true, sort_order: 2,
   levels: [
-    { title: "Game Basics with Scratch", description: "Sprites, events, loops and your first playable game.", description_ar: "شخصيات وأحداث وحلقات وأول لعبة قابلة للعب.", final_project: "Space Defender Arcade" },
-    { title: "Smarter Games with PictoBlox", description: "Add AI and camera gestures to your games.", description_ar: "ضيف ذكاء اصطناعي وتحكم بالإيماءات لألعابك.", final_project: "Gesture-Controlled Space Shooter" },
-    { title: "3D Worlds with Kodu Game Lab", description: "Build and program 3D adventure worlds.", description_ar: "ابنِ وبرمج عوالم مغامرات ثلاثية الأبعاد.", final_project: "My 3D Adventure World" },
-    { title: "Unity Foundations and C#", description: "Real game engine, real code with C#.", description_ar: "محرك ألعاب حقيقي وكود حقيقي بـ C#.", final_project: "Coin Rush" },
-    { title: "2D Game Development in Unity", description: "Physics, levels, enemies and game feel in 2D.", description_ar: "فيزياء ومراحل وأعداء وإحساس لعب في 2D.", final_project: "Complete 2D Platformer" },
-    { title: "3D Game Development in Unity", description: "Design, build and publish a complete 3D game.", description_ar: "صمم وابنِ وانشر لعبة 3D كاملة.", final_project: "My Own 3D Game" },
+    { title: "Game Basics with Scratch", description: "Program characters, movement, scoring and win/lose rules, and finish a complete arcade game you can play.", description_ar: "يبرمج الشخصيات والحركة والنقاط وقواعد الفوز والخسارة، ويخلص لعبة أركيد كاملة يقدر يلعبها.", final_project: "Space Defender Arcade — defend your spaceship, shoot incoming enemies and score as many points as you can.", final_project_ar: "لعبة الدفاع عن سفينة الفضاء — يدافع عن سفينته ويصيب الأعداء ويجمع أكبر عدد من النقاط." },
+    { title: "Smarter Games with PictoBlox", description: "Add camera gesture control and smart features so the game responds to your hand movements.", description_ar: "يضيف تحكمًا بإيماءات الكاميرا وخصائص ذكية، فتستجيب اللعبة لحركة يده.", final_project: "Gesture-Controlled Space Shooter — aim and shoot in the game by moving your hand in front of the camera.", final_project_ar: "لعبة تصويب فضائية بالحركة — يصوّب ويطلق النار بتحريك يده أمام الكاميرا." },
+    { title: "3D Worlds with Kodu Game Lab", description: "Build a 3D adventure world with terrain, characters and missions, and program how it plays.", description_ar: "يبني عالم مغامرات ثلاثي الأبعاد فيه أرض وشخصيات ومهام، ويبرمج طريقة اللعب فيه.", final_project: "My 3D Adventure World — a world to explore, with missions to complete and characters that react to the player.", final_project_ar: "عالم مغامرات ثلاثي الأبعاد — عالم يستكشفه اللاعب، فيه مهام يكملها وشخصيات تتفاعل معه." },
+    { title: "First Steps in Unity", description: "Enter a real game engine and write code for movement, collecting coins and game rules.", description_ar: "يدخل محرك ألعاب حقيقي ويكتب كودًا للحركة وجمع العملات وقواعد اللعبة.", final_project: "Coin Rush — run, jump and collect as many coins as you can before time runs out.", final_project_ar: "لعبة جمع العملات — يجري ويقفز ويجمع أكبر عدد من العملات قبل انتهاء الوقت." },
+    { title: "2D Game Development in Unity", description: "Build a full 2D platformer with jumping physics, enemies, levels and a finish line.", description_ar: "يبني لعبة منصات ثنائية الأبعاد كاملة فيها قفز وأعداء ومراحل وخط نهاية.", final_project: "Complete 2D Platformer — pass levels, avoid enemies and reach the finish line to win.", final_project_ar: "لعبة منصات كاملة — يعبر المراحل ويتجنب الأعداء ويصل لخط النهاية ليفوز." },
+    { title: "3D Game Development in Unity", description: "Design, build and publish your own complete 3D game, ready to share and play.", description_ar: "يصمم ويبني وينشر لعبته ثلاثية الأبعاد الكاملة، جاهزة للمشاركة واللعب.", final_project: "My Own 3D Game — a complete 3D game he designed himself, ready for family and friends to play.", final_project_ar: "لعبته ثلاثية الأبعاد الخاصة — لعبة كاملة من تصميمه، جاهزة ليلعبها الأهل والأصدقاء." },
   ],
 };
