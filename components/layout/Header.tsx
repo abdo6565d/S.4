@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "@/components/providers/AppProviders";
-import { MINDFORGE_FACEBOOK } from "@/data/social";
 
 export default function Header() {
   const { t, lang, setLang } = useApp();
@@ -31,8 +30,6 @@ export default function Header() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <a href={MINDFORGE_FACEBOOK} target="_blank" rel="noreferrer" aria-label={t.footer.facebook} title={t.footer.facebook}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1877f2] text-xl font-black text-white transition hover:bg-[#1466d6]">f</a>
           <button onClick={() => setLang(lang === "ar" ? "en" : "ar")}
             className="rounded-full border-2 border-navy-800 px-3.5 py-1.5 text-sm font-extrabold text-navy-800 transition hover:bg-navy-800 hover:text-white"
             aria-label="Switch language / تبديل اللغة">
