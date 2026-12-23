@@ -1,21 +1,33 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
+import { asset } from "@/lib/asset";
+import { COURSES } from "@/data/courses";
 import { useApp } from "@/components/providers/AppProviders";
 export default function Footer() {
   const { t } = useApp();
+  const linkCls = "text-sm font-semibold text-white/80 hover:text-brand-400";
   return (
     <footer className="bg-navy-900 text-white">
-      <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-3 px-6 py-5 text-sm sm:flex-row sm:px-10">
-        <p className="font-extrabold">MindForge <span className="mx-2 font-normal text-white/40">|</span> <span className="font-semibold text-white/80">{t.footer.tagline}</span></p>
-        <nav className="flex flex-wrap justify-center gap-5 font-semibold text-white/85">
-          <Link href="/courses" className="hover:text-brand-400">{t.nav.courses}</Link>
-          <Link href="/news" className="hover:text-brand-400">{t.nav.news}</Link>
-          <Link href="/booking" className="hover:text-brand-400">{t.nav.bookNow}</Link>
-          <Link href="/admin/bookings" className="hover:text-brand-400">الحجوزات</Link>
+      <div className="mx-auto grid max-w-[1200px] gap-10 px-6 py-12 sm:grid-cols-3 sm:px-10">
+        <div>
+          <Image src={asset("/logo/mindforge-logo.png")} alt="MindForge" width={220} height={132} className="h-20 w-auto" />
+          <p className="mt-3 max-w-xs text-sm leading-relaxed text-white/70">{t.footer.tagline}</p>
+        </div>
+        <nav aria-label={t.nav.courses} className="flex flex-col items-start gap-2.5">
+          <p className="mb-1 text-sm font-extrabold text-white">{t.nav.courses}</p>
+          {COURSES.map((c) => (
+            <Link key={c.slug} href={`/courses/${c.slug}`} className={linkCls}>{c.title}</Link>
+          ))}
         </nav>
-        <p className="text-white/80">{t.footer.learn}</p>
+        <nav className="flex flex-col items-start gap-2.5">
+          <p className="mb-1 text-sm font-extrabold text-white">MindForge</p>
+          <Link href="/about" className={linkCls}>{t.nav.about}</Link>
+        </nav>
       </div>
-      <div className="border-t border-white/10 py-3 text-center text-xs text-white/50">© {new Date().getFullYear()} MindForge — {t.footer.tagline}</div>
+      <div className="border-t border-white/10 px-4 py-4 text-center text-xs text-white/50">
+        © {new Date().getFullYear()} MindForge — {t.footer.tagline}
+      </div>
     </footer>
   );
 }
