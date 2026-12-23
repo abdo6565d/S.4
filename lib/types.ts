@@ -56,8 +56,11 @@ export interface Settings {
 export interface MediaItem { id: string; name: string; url: string; created_at: string; }
 export interface StudentProject {
   id: string; title: string; description: string;
+  student_name?: string; // اسم الطالب (اختياري)
+  course?: string; // اسم الكورس (اختياري)
   media_type: "image" | "video";
-  media_url: string; // uploaded file as data URL, or an external image/video URL
+  media_url: string; // رابط الميديا: Supabase Storage أو رابط خارجي أو data URL في الوضع المحلي
+  media_path?: string; // مسار الملف جوه Supabase Storage (للحذف)، فاضي للروابط الخارجية
   created_at: string;
 }
 export interface StoreShape {
