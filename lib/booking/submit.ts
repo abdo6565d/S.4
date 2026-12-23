@@ -13,6 +13,8 @@
  * عشان التجربة تبقى كاملة محليًا. للإطلاق الحقيقي لازم الرابط يتحط.
  */
 import { siteConfig } from "@/config/site.config";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { insertBooking, fetchSupabaseBookings, updateSupabaseBookingStatus } from "@/lib/supabase/bookings";
 
 export interface BookingData {
   studentName: string;
@@ -88,16 +90,28 @@ function saveLocal(list: BookingRecord[]) {
  */
 export async function submitBooking(d: BookingData): Promise<void> {
   const record = toRecord(d);
-  if (!isSheetConfigured()) {
+  if (!isSheetConfigured() && !isSupabaseConfigured()) {
+    // وضع تجريبي بالكامل: مفيش شيت ولا Supabase، الحجز في المتصفح بس.
     saveLocal([record, ...loadLocal()]);
     return;
   }
-  await fetch(siteConfig.GOOGLE_SHEET_ENDPOINT.trim(), {
-    method: "POST",
-    mode: "no-cors",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "submit", ...record, timezone: d.timezone }),
-  });
+  // الحجز بيروح للمكانين المتاحين: Google Sheet (وإيميل النوتيفيكيشن)
+  // وSupabase (عشان يظهر في الأدمن). نجاح أي واحد فيهم كفاية،
+  // ولو الاتنين وقعوا بنرمي خطأ يظهر لولي الأمر عشان يحاول تاني.
+  const jobs: Promise<unknown>[] = [];
+  if (isSheetConfigured()) {
+    jobs.push(fetch(siteConfig.GOOGLE_SHEET_ENDPOINT.trim(), {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "submit", ...record, timezone: d.timezone }),
+    }));
+  }
+  if (isSupabaseConfigured()) jobs.push(insertBooking(record, d.timezone));
+  const results = await Promise.allSettled(jobs);
+  if (results.every((r) => r.status === "rejected")) {
+    throw new Error("booking-submit-failed");
+  }
 }
 
 /**
@@ -128,16 +142,27 @@ export function fetchBookings(token: string): Promise<BookingRecord[]> {
   });
 }
 
+/** قراءة الحجوزات من Supabase (للأدمن المسجل دخوله بالإيميل والباسورد). */
+export async function fetchBookingsFromSupabase(): Promise<BookingRecord[]> {
+  return fetchSupabaseBookings();
+}
+
 /** تحديث حالة حجز (جديد / تم التواصل / مؤكد / ملغي). */
 export async function updateBookingStatus(id: string, status: string, token: string): Promise<void> {
-  if (!isSheetConfigured()) {
+  if (!isSheetConfigured() && !isSupabaseConfigured()) {
     saveLocal(loadLocal().map((b) => (b.id === id ? { ...b, status } : b)));
     return;
   }
-  await fetch(siteConfig.GOOGLE_SHEET_ENDPOINT.trim(), {
-    method: "POST",
-    mode: "no-cors",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "updateStatus", id, status, token }),
-  });
+  // بنحدّث المكانين عشان الشيت وSupabase يفضلوا متفقين على الحالة.
+  const jobs: Promise<unknown>[] = [];
+  if (isSupabaseConfigured()) jobs.push(updateSupabaseBookingStatus(id, status));
+  if (isSheetConfigured() && token) {
+    jobs.push(fetch(siteConfig.GOOGLE_SHEET_ENDPOINT.trim(), {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "updateStatus", id, status, token }),
+    }));
+  }
+  await Promise.allSettled(jobs);
 }
