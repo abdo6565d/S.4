@@ -5,15 +5,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "@/components/providers/AppProviders";
-import type { Region } from "@/lib/types";
+import { MINDFORGE_FACEBOOK } from "@/data/social";
 
 export default function Header() {
-  const { t, lang, setLang, region, setRegion } = useApp();
+  const { t, lang, setLang } = useApp();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const links = [
-    ["/courses", t.nav.courses], ["/courses#courses", t.nav.levels], ["/news", t.nav.news],
-    ["/#partners", t.nav.partners], ["/#results", t.nav.results], ["/about", t.nav.about],
+    ["/courses", t.nav.courses], ["/courses#courses", t.nav.levels],
+    ["/#partners", t.nav.partners], ["/about", t.nav.about],
   ] as const;
   const isActive = (href: string) => href === "/courses" ? pathname.startsWith("/courses") : pathname === href;
   return (
@@ -31,12 +31,8 @@ export default function Header() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <label className="sr-only" htmlFor="region-select">{t.booking.region}</label>
-          <select id="region-select" value={region} onChange={(e) => setRegion(e.target.value as Region)}
-            className="max-w-[8.5rem] rounded-full border border-navy-100 bg-white px-2.5 py-2 text-xs font-bold text-navy-800 sm:text-sm">
-            <option value="egypt">{t.region.egypt}</option>
-            <option value="gulf">{t.region.gulf}</option>
-          </select>
+          <a href={MINDFORGE_FACEBOOK} target="_blank" rel="noreferrer" aria-label={t.footer.facebook} title={t.footer.facebook}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1877f2] text-xl font-black text-white transition hover:bg-[#1466d6]">f</a>
           <button onClick={() => setLang(lang === "ar" ? "en" : "ar")}
             className="rounded-full border-2 border-navy-800 px-3.5 py-1.5 text-sm font-extrabold text-navy-800 transition hover:bg-navy-800 hover:text-white"
             aria-label="Switch language / تبديل اللغة">
