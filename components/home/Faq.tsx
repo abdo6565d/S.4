@@ -26,7 +26,7 @@ export function FaqSection() {
   return (
     <section className="bg-white py-16">
       <div className="mx-auto max-w-3xl px-6">
-        <h2 className="swoosh mx-auto mb-3 block w-fit text-center text-3xl font-extrabold text-navy-900">{t.faq.title}</h2>
+        <h2 className="mb-3 text-center text-3xl font-extrabold text-navy-900"><span className="swoosh">{t.faq.title}</span></h2>
         <p className="mb-10 text-center text-navy-700/80">{t.faq.sub}</p>
         <div className="space-y-3">
           {t.faq.items.map(([q, a], i) => (
