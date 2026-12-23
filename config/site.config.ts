@@ -17,4 +17,19 @@
  */
 export const siteConfig = {
   GOOGLE_SHEET_ENDPOINT: "https://script.google.com/macros/s/AKfycbxnEOWTgbHeX52uAFAc9WJyrYkOBNcyKs3SmOh96tqXRnnuVpW15ZXYExI3tGcREzdRFA/exec",
+
+  /**
+   * Supabase (النسخة المجانية) — قاعدة البيانات ورفع مشاريع الطلاب.
+   * الخطوات كاملة بالعربي في supabase/README-AR.md.
+   * بعد ما تعمل المشروع، الصق هنا:
+   *  - SUPABASE_URL: رابط المشروع، مثال "https://abcdefgh.supabase.co"
+   *  - SUPABASE_ANON_KEY: المفتاح اللي اسمه anon / public.
+   * المفتاح ده آمن إنه يظهر في كود الموقع العام، لأن الحماية الحقيقية
+   * من قواعد RLS في قاعدة البيانات (supabase/schema.sql).
+   * ⚠️ أوعى تحط هنا مفتاح service_role أبدًا — ده مفتاح سري كامل الصلاحيات.
+   * طول ما القيمتين فاضيين "" الموقع بيشتغل زي دلوقتي بالظبط:
+   * الحجوزات على Google Sheet، والمشاريع في متصفحك بس (localStorage).
+   */
+  SUPABASE_URL: "",
+  SUPABASE_ANON_KEY: "",
 } as const;
