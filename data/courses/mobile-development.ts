@@ -1,16 +1,16 @@
 import type { Course } from "@/lib/types";
 export const mobileDevelopment: Course = {
   id: "mobile-development", slug: "mobile-development", title: "Mobile Development",
-  tagline: "From your first app to real coding with Flutter and Figma design",
-  tagline_ar: "من أول تطبيق لبرمجة حقيقية بـ Flutter وتصميم Figma",
-  ages: "11+", color: "from-sky-600 to-cyan-400", accent: "#0284c7",
+  tagline: "He starts with his first app on his phone and learns, step by step, to design and code real apps.",
+  tagline_ar: "يبدأ بأول تطبيق على موبايله، ويتعلم خطوة بخطوة أن يصمم ويبرمج تطبيقات حقيقية.",
+  ages: "7+", color: "from-sky-600 to-cyan-400", accent: "#0284c7",
   animation: "mobile", active: true, sort_order: 3,
   levels: [
-    { title: "App Inventor Basics", description: "Screens, buttons and your first working app.", description_ar: "شاشات وأزرار وأول تطبيق شغال.", final_project: "My Pocket Helper App" },
-    { title: "App Inventor Interactive Apps", description: "Sensors, animation and interactive games.", description_ar: "حساسات وأنيميشن وألعاب تفاعلية.", final_project: "Tilt Racer Game" },
-    { title: "App Inventor Data and Cloud Apps", description: "Save data and connect your app to the cloud.", description_ar: "احفظ البيانات ووصّل تطبيقك بالسحابة.", final_project: "School Buddy App" },
-    { title: "Pro Block-Based App Building", description: "Accounts, sign-in and social app features.", description_ar: "حسابات وتسجيل دخول وخصائص تطبيقات اجتماعية.", final_project: "Sign-In Social App" },
-    { title: "Real Coding for Apps with Flutter", description: "Build cross-platform apps with real Dart code.", description_ar: "ابنِ تطبيقات لكل المنصات بكود Dart حقيقي.", final_project: "Habit Tracker Pro" },
-    { title: "UI/UX Design with Figma", description: "Design beautiful app experiences like a pro.", description_ar: "صمم تجارب تطبيقات جميلة زي المحترفين.", final_project: "Dream App Prototype" },
+    { title: "Your First Mobile App", description: "Design app screens from scratch and connect buttons and actions, ending with your first working app on your phone.", description_ar: "يصمم شاشات تطبيق من الصفر ويربط الأزرار ببعضها، ويطلع بأول تطبيق شغال على موبايله.", final_project: "My Pocket Helper App — a handy app with useful tools he can open and use on his phone.", final_project_ar: "تطبيق مساعد الجيب — تطبيق فيه أدوات مفيدة يفتحه ويستخدمه على موبايله." },
+    { title: "Interactive Apps and Games", description: "Use phone sensors, motion and animation to build interactive apps and a game controlled by tilting the phone.", description_ar: "يستخدم حساسات الموبايل والحركة والأنيميشن، ويعمل لعبة تتحرك بإمالة الموبايل.", final_project: "Tilt Racer Game — a racing game you steer by tilting the phone left and right.", final_project_ar: "لعبة سباق بالإمالة — لعبة سباق يتحكم فيها بإمالة الموبايل يمينًا ويسارًا." },
+    { title: "Apps That Remember", description: "Save user data and connect the app to the cloud, building a school app that remembers its data.", description_ar: "يحفظ بيانات المستخدم ويوصّل التطبيق بالسحابة، فيعمل تطبيقًا مدرسيًا يتذكر بياناته.", final_project: "School Buddy App — organize homework and school tasks, and the app remembers them every time it opens.", final_project_ar: "تطبيق رفيق المدرسة — ينظم الواجبات ومهام المدرسة، والتطبيق يتذكرها كل مرة يفتح فيها." },
+    { title: "Accounts and Sign-In Apps", description: "Build accounts, sign-in and social features like real apps people use every day.", description_ar: "يعمل حسابات وتسجيل دخول وخصائص اجتماعية مثل التطبيقات الحقيقية التي نستخدمها كل يوم.", final_project: "Sign-In Social App — users create an account, sign in and see their own personal page.", final_project_ar: "تطبيق اجتماعي بحسابات — المستخدم يعمل حسابًا ويسجل دخوله ويرى صفحته الشخصية." },
+    { title: "Real Coding for Apps with Flutter", description: "Move to real coding with Flutter and build an app that runs on Android and iPhone.", description_ar: "ينتقل للبرمجة الحقيقية بـ Flutter ويبني تطبيقًا يعمل على أندرويد وآيفون.", final_project: "Habit Tracker Pro — track daily habits, mark each day done and watch the streak grow.", final_project_ar: "تطبيق تتبع العادات — يتابع عاداته اليومية ويعلّم كل يوم أنجزه ويرى سلسلة إنجازه تكبر." },
+    { title: "Designing Beautiful Apps with Figma", description: "Design the app's look and user experience in Figma, the way professional product designers do.", description_ar: "يصمم شكل التطبيق وتجربة استخدامه في Figma مثل مصممي الشركات المحترفين.", final_project: "Dream App Prototype — a complete app design he can tap through, screen by screen, as if it were real.", final_project_ar: "تصميم تطبيق أحلامه — تصميم كامل لتطبيق يتنقل بين شاشاته باللمس كأنه تطبيق حقيقي." },
   ],
 };
