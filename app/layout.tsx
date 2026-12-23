@@ -4,10 +4,11 @@ import "@/styles/globals.css";
 import AppProviders from "@/components/providers/AppProviders";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
+import FacebookFloat from "@/components/layout/FacebookFloat";
 
 export const metadata: Metadata = {
   title: "MindForge — STEAM and Robotics Education",
-  description: "Hands-on online STEAM courses for ages 8–18: Robotics, Game Development, Mobile Development, Web Development and 3D Design. 8 sessions per level, 2 per week.",
+  description: "Hands-on online STEAM courses for ages 7–18: Robotics, Game Development, Mobile Development, Web Development and 3D Design. 8 sessions per level, 2 per week.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Header />
           {children}
           <Footer />
+          <FacebookFloat />
         </AppProviders>
       </body>
     </html>
