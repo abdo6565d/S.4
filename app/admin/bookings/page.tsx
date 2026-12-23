@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   fetchBookings, updateBookingStatus, isSheetConfigured, type BookingRecord,
 } from "@/lib/booking/submit";
+import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
 
 const TOKEN_KEY = "mindforge-admin-token";
 const STATUSES = ["جديد", "تم التواصل", "مؤكد", "ملغي"];
@@ -29,6 +30,7 @@ export default function AdminBookingsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("الكل");
   const [courseFilter, setCourseFilter] = useState("الكل");
+  const [tab, setTab] = useState<"bookings" | "projects">("bookings");
 
   const load = useCallback(async (tok: string) => {
     setState("loading"); setError("");
@@ -101,6 +103,21 @@ export default function AdminBookingsPage() {
         </div>
       </div>
 
+      <div className="mt-6 grid grid-cols-2 gap-2 rounded-full bg-white p-1.5 ring-1 ring-navy-100/70 sm:max-w-md">
+        <button onClick={() => setTab("bookings")}
+          className={`rounded-full py-2.5 font-extrabold transition ${tab === "bookings" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
+          📋 الحجوزات
+        </button>
+        <button onClick={() => setTab("projects")}
+          className={`rounded-full py-2.5 font-extrabold transition ${tab === "projects" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
+          🏆 مشاريع طلابنا
+        </button>
+      </div>
+
+      {tab === "projects" ? (
+        <div className="mt-6"><StudentProjectsManager /></div>
+      ) : (
+      <>
       {!isSheetConfigured() && (
         <p className="mt-4 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
           ⚠️ وضع تجريبي: رابط Google Sheet لسه مش محطوط في config/site.config.ts،
@@ -134,7 +151,7 @@ export default function AdminBookingsPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-extrabold text-navy-900">{b.studentName} <span className="text-base font-bold text-navy-700/70">({b.studentAge} سنة)</span></h2>
-                <p className="mt-1 font-semibold text-navy-800">📚 {b.course} — {b.level} · 🏷 {b.price} · 🌍 {b.region}</p>
+                <p className="mt-1 font-semibold text-navy-800">📚 {b.course} — {b.level} · 🏷 {b.price}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${STATUS_CLS[b.status] ?? STATUS_CLS["جديد"]}`}>{b.status}</span>
@@ -154,6 +171,8 @@ export default function AdminBookingsPage() {
           </article>
         ))}
       </div>
+      </>
+      )}
     </main>
   );
 }
