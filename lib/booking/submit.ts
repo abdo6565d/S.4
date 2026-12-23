@@ -22,7 +22,6 @@ export interface BookingData {
   courseTitle: string;
   levelTitle: string;
   bookingType: "trial" | "level";
-  region: "egypt" | "gulf";
   priceLabel: string;
   availability: { day: string; from: string; to: string }[];
   notes: string;
@@ -64,7 +63,7 @@ function toRecord(d: BookingData): BookingRecord {
     level: d.bookingType === "level" ? d.levelTitle : "سيشن تجريبية مجانية",
     parentName: d.parentName,
     phone: d.phone,
-    region: d.region === "egypt" ? "مصر" : "الخليج / دولي",
+    region: "مصر", // Egypt only; column kept for the existing Sheet schema
     price: d.priceLabel,
     availability: d.availability
       .map((s) => `${DAY_AR[s.day] ?? s.day} ${s.from}-${s.to}`)
