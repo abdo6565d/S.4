@@ -3,12 +3,12 @@ import Image from "next/image";
 import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { useState } from "react";
 import { useApp } from "@/components/providers/AppProviders";
 import { useStore } from "@/lib/services/content";
 import { courseBySlug } from "@/data/courses";
 import { CourseAnimation } from "@/components/animations/CourseAnimations";
 import { PriceLabel } from "@/components/ui/Price";
-import DeliveryBadge from "@/components/ui/DeliveryBadge";
 import ScrollReveal from "@/components/animations/ScrollReveal";
 
 const HERO_PHOTO: Record<string, string> = {
@@ -24,6 +24,13 @@ const LEVEL_COUNTS: Record<string, number> = {
   "web-development": 12,
   "3d-design": 11,
 };
+const GAIN_PHOTO: Record<string, string> = {
+  robotics: "/images/robotics-hero.jpg",
+  "game-development": "/images/levels/game-development/level-6.webp",
+  "mobile-development": "/images/levels/mobile-development/level-6.webp",
+  "web-development": "/images/levels/web-development/level-12.webp",
+  "3d-design": "/images/levels/3d-design/level-11.webp",
+};
 function levelPhoto(slug: string, i: number) {
   if (slug === "robotics" && i < 5) return `/images/robotics-level-${i + 1}.jpg`;
   if (LEVEL_COUNTS[slug] && i < LEVEL_COUNTS[slug]) return `/images/levels/${slug}/level-${i + 1}.webp`;
@@ -33,10 +40,14 @@ function levelPhoto(slug: string, i: number) {
 export default function CoursePage({ slug }: { slug: string }) {
   const { t, lang } = useApp();
   const { store } = useStore();
+  const [activeTrack, setActiveTrack] = useState(0);
   const course = store.courses.find((c) => c.slug === slug) ?? courseBySlug(slug);
   if (!course) return <div className="mx-auto max-w-3xl px-6 py-24 text-center text-xl font-bold">Course not found.</div>;
   const s = store.settings;
   const tracks = [...new Set(course.levels.map((l) => l.track).filter(Boolean))] as string[];
+  const shownLevels = tracks.length > 1
+    ? course.levels.map((level, i) => ({ level, i })).filter(({ level }) => level.track === tracks[activeTrack])
+    : course.levels.map((level, i) => ({ level, i }));
   const heroPhoto = HERO_PHOTO[course.slug];
   const stats = [
     { icon: "👤", big: `${t.courses.ages} ${course.ages}`, small: t.courses.forStudents },
@@ -51,12 +62,8 @@ export default function CoursePage({ slug }: { slug: string }) {
         <div aria-hidden className="dots-navy pointer-events-none absolute bottom-8 start-8 hidden h-24 w-32 opacity-60 lg:block" />
         <div className="relative mx-auto grid max-w-[1400px] items-center gap-10 px-6 py-12 sm:px-10 lg:grid-cols-[1.05fr_1fr] lg:py-16">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-brand-50 px-4 py-1.5 text-xs font-extrabold tracking-widest text-brand-600 ring-1 ring-brand-100">✦ {t.courses.courseDetail}</span>
-              <DeliveryBadge />
-            </div>
             <motion.h1 initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}
-              className="mt-5 text-5xl font-extrabold leading-[1.12] tracking-tight text-navy-900 sm:text-6xl xl:text-[72px]">
+              className="text-5xl font-extrabold leading-[1.12] tracking-tight text-navy-900 sm:text-6xl xl:text-[72px]">
               {course.title} <span className="swoosh">{t.courses.journey}</span>
             </motion.h1>
             <p className="mt-6 max-w-xl text-[22px] leading-relaxed text-navy-800/90">{lang === "ar" ? course.tagline_ar : course.tagline}</p>
@@ -116,33 +123,59 @@ export default function CoursePage({ slug }: { slug: string }) {
               </span>
             </div>
 
+            {tracks.length > 1 && (
+              <div className="mt-10">
+                <p className="mb-3 font-extrabold text-navy-900">👨‍👧 {t.courses.chooseCategory}</p>
+                <div className="flex flex-wrap gap-3" role="tablist">
+                  {tracks.map((track, ti) => {
+                    const sample = course.levels.find((l) => l.track === track);
+                    const label = lang === "ar" && sample?.track_ar ? sample.track_ar : track;
+                    const [categoryName, ageRange] = label.split("·").map((part) => part.trim());
+                    const count = course.levels.filter((l) => l.track === track).length;
+                    return (
+                      <button key={track} role="tab" aria-selected={ti === activeTrack} onClick={() => setActiveTrack(ti)}
+                        className={`rounded-2xl px-5 py-3.5 text-start font-extrabold ring-1 transition ${ti === activeTrack
+                          ? "bg-brand-500 text-white shadow-glow ring-brand-500"
+                          : "bg-white text-navy-800 ring-navy-100 hover:ring-brand-400"}`}>
+                        <span className="block">{categoryName}</span>
+                        {ageRange && (
+                          <span className={`mt-0.5 block text-[13px] font-medium leading-snug ${ti === activeTrack ? "text-white/75" : "text-navy-700/60"}`}>{ageRange}</span>
+                        )}
+                        <span className={`block text-xs font-bold ${ti === activeTrack ? "text-white/85" : "text-navy-700/70"}`}>{count} {t.courses.categoryLevels}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="relative mt-14">
               {/* glowing dotted learning path */}
               <svg aria-hidden className="path-glow pointer-events-none absolute inset-x-0 top-16 z-0 hidden h-24 w-full lg:block" viewBox="0 0 1000 100" preserveAspectRatio="none">
                 <path d="M0,55 C120,10 220,95 340,50 S560,5 680,55 S900,95 1000,45" fill="none" stroke="#ff8a3d" strokeWidth="5" strokeLinecap="round" strokeDasharray="1 14" />
               </svg>
               <div className={`relative z-10 grid gap-5 sm:grid-cols-2 ${course.levels.length <= 5 ? "lg:grid-cols-3 2xl:grid-cols-5" : "lg:grid-cols-3"}`}>
-                {course.levels.map((level, i) => {
+                {shownLevels.map(({ level, i }, shownIdx) => {
                   const photo = levelPhoto(course.slug, i);
-                  const last = i === course.levels.length - 1;
+                  const last = shownIdx === shownLevels.length - 1;
                   return (
                     <ScrollReveal key={`${level.title}-${i}`} delay={(i % 5) * 0.08}>
                       <article className="group card-demo relative flex h-full flex-col overflow-hidden rounded-[1.4rem] bg-white ring-1 ring-navy-100/60 transition hover:-translate-y-2 hover:shadow-glow">
                         <span className="absolute start-1/2 top-3 z-10 flex h-11 w-11 -translate-x-1/2 items-center justify-center rounded-full bg-navy-900 text-lg font-extrabold text-white ring-4 ring-white transition group-hover:bg-brand-500 rtl:translate-x-1/2">
-                          {i + 1}
+                          {shownIdx + 1}
                         </span>
                         {photo
                           ? <Image src={asset(photo)} alt={level.title} width={520} height={360} className="h-40 w-full object-cover transition duration-700 group-hover:scale-105" />
                           : <div className={`h-40 bg-gradient-to-br ${course.color}`} />}
                         <div className="flex flex-1 flex-col p-5">
-                          {level.track && <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-brand-600">{level.track}</p>}
-                          <p className="text-sm font-extrabold text-brand-600">Level {i + 1}</p>
+                          {level.track && <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-brand-600">{lang === "ar" && level.track_ar ? level.track_ar : level.track}</p>}
+                          <p className="text-sm font-extrabold text-brand-600">Level {shownIdx + 1}</p>
                           <h3 className="mt-1 text-[17px] font-extrabold leading-snug text-navy-900">{level.title}</h3>
                           <p className="mt-2 flex-1 text-sm leading-relaxed text-navy-700/85">
                             {lang === "ar" && level.description_ar ? level.description_ar : level.description}
                           </p>
                           <p className="mt-4 text-[11px] font-extrabold tracking-widest text-brand-600">🏆 {t.courses.finalProject}</p>
-                          <p className="font-bold text-navy-900">{level.final_project}</p>
+                          <p className="font-bold leading-relaxed text-navy-900">{lang === "ar" && level.final_project_ar ? level.final_project_ar : level.final_project}</p>
                           <p className="peach mt-4 rounded-xl py-2.5 text-center text-[17px] font-extrabold text-navy-900"><PriceLabel /></p>
                           <Link href={`/booking?course=${course.slug}&level=${encodeURIComponent(level.title)}`}
                             className={`mt-3 rounded-full py-2.5 text-center font-bold transition ${last
@@ -157,9 +190,6 @@ export default function CoursePage({ slug }: { slug: string }) {
                 })}
               </div>
             </div>
-            {tracks.length > 0 && (
-              <p className="mt-8 text-center text-sm font-semibold text-navy-700/75">{tracks.join("  •  ")}</p>
-            )}
           </div>
 
           <ScrollReveal>
@@ -171,14 +201,14 @@ export default function CoursePage({ slug }: { slug: string }) {
                 <p className="mt-2 text-white/75">{lang === "ar" ? course.tagline_ar : course.tagline}</p>
                 <ul className="mt-6 space-y-5">
                   {[[t.courses.gain1, t.courses.gain1Sub], [t.courses.gain2, t.courses.gain2Sub],
-                    [t.courses.gain3, t.courses.gain3Sub], [t.courses.gain4, t.courses.gain4Sub]].map(([a, b]) => (
+[t.courses.gain4, t.courses.gain4Sub]].map(([a, b]) => (
                     <li key={a} className="flex gap-3">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-500 font-bold">✓</span>
                       <span><strong className="block">{a}</strong><span className="text-sm text-white/70">{b}</span></span>
                     </li>
                   ))}
                 </ul>
-                <Image src={asset("/images/gain-photo.jpg")} alt="" width={560} height={190} className="mt-7 h-32 w-full rounded-2xl object-cover" />
+                <Image src={asset(GAIN_PHOTO[course.slug] ?? "/images/gain-photo.jpg")} alt={course.title} width={900} height={600} className="mt-7 h-40 w-full rounded-2xl object-cover" />
                 <p className="mt-3 font-bold leading-snug">{t.courses.learnByDoing}</p>
                 <Link href={`/booking?type=trial&course=${course.slug}`}
                   className="mt-6 block rounded-full border-2 border-white/70 py-3.5 text-center font-bold transition hover:bg-brand-500 hover:border-brand-500">
