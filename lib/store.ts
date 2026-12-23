@@ -7,7 +7,7 @@ import { SEED } from "@/data/seed";
  * Admin CRUD writes to localStorage; public pages read the same store,
  * so edits show up immediately in the same browser.
  */
-const KEY = "mindforge-demo-store-v1";
+const KEY = "mindforge-demo-store-v2";
 const listeners = new Set<() => void>();
 
 export function loadStore(): StoreShape {
