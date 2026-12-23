@@ -21,14 +21,8 @@ export default function Hero() {
       <div aria-hidden className="pointer-events-none absolute -end-16 top-40 h-72 w-72 rounded-full border-[26px] border-brand-100/80" />
       <div className="relative mx-auto grid max-w-[1400px] items-center gap-10 px-6 pb-16 pt-10 sm:px-10 lg:grid-cols-[1.08fr_.92fr] lg:pb-20 lg:pt-14">
         <div>
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55 }}>
-            <span className="inline-flex items-center gap-2 rounded-full border border-brand-100 bg-white px-4 py-2 text-[13px] font-extrabold tracking-wide text-navy-900 shadow-card">
-              <span className="text-brand-500">⚙</span> {t.hero.badge}
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200">💻 {t.delivery.online}</span>
-            </span>
-          </motion.div>
           <motion.h1 initial={{ opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.65, delay: 0.08 }}
-            className="mt-6 text-[44px] font-extrabold leading-[1.12] tracking-tight text-navy-900 sm:text-6xl xl:text-[66px]">
+            className="text-[44px] font-extrabold leading-[1.12] tracking-tight text-navy-900 sm:text-6xl xl:text-[66px]">
             {t.hero.title1}<br />
             <span className="swoosh text-brand-500">{t.hero.title2}</span>
           </motion.h1>
@@ -46,16 +40,6 @@ export default function Hero() {
               🎁 {t.trial.cta}
             </Link>
           </motion.div>
-          <div className="mt-11 flex flex-wrap items-center gap-x-7 gap-y-4">
-            <span className="flex items-center gap-3">
-              <Image src={asset("/images/avatars.jpg")} alt="" width={104} height={40} className="h-10 w-auto rounded-full object-cover ring-2 ring-white" />
-              <span className="max-w-[180px] text-sm font-semibold leading-snug text-navy-900">{t.hero.projectBased}</span>
-            </span>
-            <span className="hidden h-10 w-px bg-navy-100 sm:block" />
-            <span className="flex items-center gap-2 text-sm font-bold text-navy-900"><span className="text-2xl text-brand-500">⚙</span>{t.hero.handsOn}</span>
-            <span className="flex items-center gap-2 text-sm font-bold text-navy-900"><span className="text-2xl">👥</span><span>{t.hero.smallClasses}<small className="block font-semibold text-navy-700/75">{t.hero.maxSix}</small></span></span>
-            <span className="flex items-center gap-2 text-sm font-bold text-navy-900"><span className="text-2xl text-brand-500">🏆</span>{t.hero.showcase}</span>
-          </div>
         </div>
 
         <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
