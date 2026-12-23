@@ -3,7 +3,7 @@ import Image from "next/image";
 import { asset } from "@/lib/asset";
 import { HAWA_ENGINE_FACEBOOK } from "@/data/social";
 import { useApp } from "@/components/providers/AppProviders";
-import { useStore } from "@/lib/services/content";
+import { SEED } from "@/data/seed";
 import { SectionTitle } from "@/components/ui/Button";
 import ScrollReveal from "@/components/animations/ScrollReveal";
 
@@ -15,7 +15,7 @@ export function HowItWorks() {
   return (
     <section className="bg-[linear-gradient(180deg,#ffffff,#f4f9ff)] py-16">
       <div className="mx-auto max-w-7xl px-6">
-        <h2 className="swoosh mx-auto mb-10 block w-fit text-center text-3xl font-extrabold text-navy-900">{t.how.title}</h2>
+        <h2 className="mb-10 text-center text-3xl font-extrabold text-navy-900"><span className="swoosh">{t.how.title}</span></h2>
         <div className="grid gap-6 md:grid-cols-3">
           {steps.map(([n, title, sub], i) => (
             <ScrollReveal key={n} delay={i * 0.12}>
@@ -37,8 +37,9 @@ export function HowItWorks() {
 
 export function PartnersSection() {
   const { t, lang } = useApp();
-  const { store } = useStore();
-  const partners = store.partners.filter((p) => p.active).sort((a, b) => a.sort_order - b.sort_order);
+  // Partners always render from code/seed — never from localStorage,
+  // so a stale saved store can't hide the partner or its logo.
+  const partners = SEED.partners.filter((p) => p.active).sort((a, b) => a.sort_order - b.sort_order);
   return (
     <section id="partners" className="bg-[#f4f9ff] py-20">
       <div className="mx-auto max-w-7xl px-6">
