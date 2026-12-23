@@ -1,6 +1,6 @@
 import type { Dictionary } from "./en";
 export const ar: Dictionary = {
-  nav: { courses: "الكورسات", levels: "المستويات", partners: "شركاؤنا", about: "عنّا", bookNow: "احجز دلوقتي", admin: "الإدارة" },
+  nav: { courses: "الكورسات", levels: "المستويات", partners: "شركائنا", about: "عنّا", bookNow: "احجز دلوقتي", admin: "الإدارة" },
   hero: {
     title1: "اصنع المستقبل،",
     title2: "مشروع ورا مشروع",
@@ -31,7 +31,7 @@ export const ar: Dictionary = {
     step3: "ابنِ", step3Sub: "8 حصص × 90 دقيقة، حصتين أسبوعيًا، 4 أسابيع، أونلاين",
     priceNote: "٩٨٠ ج.م للمستوى بدل ١٬٤٠٠ ج.م — خصم رأس السنة 30%",
   },
-  partners: { title: "شركاؤنا", sub: "شركاء فخورين نبني معاهم.", empty: "إعلانات الشراكات جاية قريب.", visitSite: "زور موقع المحرك", facebook: "صفحة فيسبوك" },
+  partners: { title: "شركائنا", sub: "شركاء فخورين نبني معاهم.", empty: "إعلانات الشراكات جاية قريب.", visitSite: "زور موقع المحرك", facebook: "صفحة فيسبوك" },
   booking: {
     title: "احجز مستوى ابنك",
     sub: "اختار الكورس واحجز في أقل من دقيقة، وهنأكد معاك الحجز.",
