@@ -15,7 +15,14 @@ export function loadStore(): StoreShape {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return structuredClone(SEED);
-    return { ...structuredClone(SEED), ...JSON.parse(raw) };
+    const store = { ...structuredClone(SEED), ...JSON.parse(raw) };
+    // Old saved stores may carry an empty/stale partners list that hides
+    // the Hawa Engine partner (and its logo) added later in the seed.
+    const seedPartner = SEED.partners[0];
+    const existing = store.partners?.find((p: { id: string }) => p.id === seedPartner.id);
+    if (!existing) store.partners = [structuredClone(seedPartner), ...(store.partners ?? [])];
+    else if (!existing.logo_url) existing.logo_url = seedPartner.logo_url;
+    return store;
   } catch { return structuredClone(SEED); }
 }
 export function saveStore(store: StoreShape) {
