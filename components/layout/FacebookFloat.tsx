@@ -1,40 +1,93 @@
 "use client";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { useApp } from "@/components/providers/AppProviders";
 import { MINDFORGE_FACEBOOK } from "@/data/social";
 
 /**
- * Floating side button linking to the MindForge Facebook page.
+ * Floating side rail on the left, matching the Space:
+ * blue فيسبوك button + orange تواصل معانا button opening a small
+ * contact card (Facebook, free trial, level booking).
  * Visible on all public pages, hidden in the admin area.
- * Compact icon-only circle on mobile so it never covers content;
- * full labelled pill from the `sm` breakpoint up.
  */
 export default function FacebookFloat() {
   const pathname = usePathname();
-  const { t } = useApp();
+  const { lang } = useApp();
+  const [open, setOpen] = useState(false);
+  const ar = lang === "ar";
 
   if (pathname?.startsWith("/admin")) return null;
 
   return (
-    <a
-      href={MINDFORGE_FACEBOOK}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={t.footer.messageFacebook}
-      title={t.footer.messageFacebook}
-      className="group fixed bottom-5 start-4 z-50 flex h-12 w-12 items-center justify-center gap-2.5 rounded-full border-2 border-brand-500 bg-navy-800 text-white shadow-glow transition hover:bg-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 sm:h-auto sm:w-auto sm:py-2.5 sm:pe-5 sm:ps-2.5"
-    >
-      <span
-        aria-hidden
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1877f2] transition group-hover:scale-105"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5 fill-white" aria-hidden>
-          <path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z" />
-        </svg>
-      </span>
-      <span className="hidden whitespace-nowrap text-sm font-extrabold sm:inline">
-        {t.footer.messageFacebook}
-      </span>
-    </a>
+    <div dir="ltr" className="fixed left-0 top-1/2 z-50 flex -translate-y-1/2 items-center">
+      <div className="flex flex-col overflow-hidden rounded-r-2xl shadow-glow">
+        <a
+          href={MINDFORGE_FACEBOOK}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={ar ? "فيسبوك" : "Facebook"}
+          title={ar ? "فيسبوك" : "Facebook"}
+          className="flex flex-col items-center gap-1 bg-[#1877f2] px-2 py-3 text-white transition hover:bg-[#1466d6] sm:px-3"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5 fill-white" aria-hidden>
+            <path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z" />
+          </svg>
+          <span className="text-[11px] font-extrabold leading-none sm:text-xs">
+            {ar ? "فيسبوك" : "Facebook"}
+          </span>
+        </a>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-label={ar ? "تواصل معانا" : "Contact us"}
+          title={ar ? "تواصل معانا" : "Contact us"}
+          className="flex flex-col items-center gap-1 bg-brand-500 px-2 py-3 text-white transition hover:bg-brand-600 sm:px-3"
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5 fill-white" aria-hidden>
+            <path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2Z" />
+          </svg>
+          <span className="whitespace-nowrap text-[11px] font-extrabold leading-none sm:text-xs">
+            {ar ? "تواصل معانا" : "Contact us"}
+          </span>
+        </button>
+      </div>
+
+      {open && (
+        <div
+          dir={ar ? "rtl" : "ltr"}
+          className="ms-2 w-56 rounded-2xl border border-navy-100 bg-white p-3 shadow-card"
+        >
+          <p className="px-1 pb-2 text-sm font-extrabold text-navy-900">
+            {ar ? "تواصل معانا" : "Contact us"}
+          </p>
+          <div className="flex flex-col gap-1.5 text-sm font-bold">
+            <a
+              href={MINDFORGE_FACEBOOK}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-xl bg-[#1877f2]/10 px-3 py-2.5 text-[#1466d6] transition hover:bg-[#1877f2]/20"
+            >
+              {ar ? "كلمنا على فيسبوك" : "Message us on Facebook"}
+            </a>
+            <Link
+              href="/booking?type=trial"
+              onClick={() => setOpen(false)}
+              className="rounded-xl bg-emerald-500/10 px-3 py-2.5 text-emerald-700 transition hover:bg-emerald-500/20"
+            >
+              {ar ? "احجز سيشن تجريبية مجانية" : "Book a free trial session"}
+            </Link>
+            <Link
+              href="/booking"
+              onClick={() => setOpen(false)}
+              className="rounded-xl bg-brand-500/10 px-3 py-2.5 text-brand-600 transition hover:bg-brand-500/20"
+            >
+              {ar ? "احجز مستوى" : "Book a level"}
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
