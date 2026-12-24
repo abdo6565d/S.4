@@ -1,5 +1,5 @@
 {
-  "name": "mindforge-website-light",
+  "name": "mindivora-website-light",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "framer-motion": "^12.23.0",
     "gsap": "^3.13.0",
     "next": "^15.5.31",
