@@ -57,13 +57,13 @@ export function MobileAnimation() {
   );
 }
 export function WebAnimation() {
-  const lines = ["<h1>Forge the Future</h1>", "const skills = ['HTML','CSS','JS'];", "app.build(project);", "deploy('mindforge'); ✓"];
+  const lines = ["<h1>Forge the Future</h1>", "const skills = ['HTML','CSS','JS'];", "app.build(project);", "deploy('mindivora'); ✓"];
   return (
     <div className="flex h-full items-center justify-center p-4" role="img" aria-label="Code browser animation">
       <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-navy-900 shadow-card">
         <div className="flex items-center gap-2 bg-navy-800 px-4 py-2.5">
           <span className="h-3 w-3 rounded-full bg-red-400" /><span className="h-3 w-3 rounded-full bg-yellow-400" /><span className="h-3 w-3 rounded-full bg-green-400" />
-          <span className="ms-2 rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-white/80">mindforge.site</span>
+          <span className="ms-2 rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-white/80">mindivora.site</span>
         </div>
         <div className="space-y-2.5 p-4 font-mono text-[13px] leading-relaxed text-emerald-300" dir="ltr">
           {lines.map((l, i) => (
