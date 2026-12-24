@@ -130,7 +130,7 @@ export default function AdminBookingsPage() {
     return (
       <main dir="rtl" className="mx-auto max-w-md px-4 py-20">
         <div className="rounded-[1.8rem] bg-white p-8 shadow ring-1 ring-navy-100/70">
-          <h1 className="text-2xl font-extrabold text-navy-900">🔐 أدمن MindForge</h1>
+          <h1 className="text-2xl font-extrabold text-navy-900">🔐 أدمن Mindivora</h1>
           {supabaseMode ? (
             <>
               <p className="mt-2 font-medium text-navy-700/85">
