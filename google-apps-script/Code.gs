@@ -1,12 +1,12 @@
 /**
- * MindForge — حجوزات الموقع: تسجيل في Google Sheet + إيميل نوتيفيكيشن
+ * Mindivora — حجوزات الموقع: تسجيل في Google Sheet + إيميل نوتيفيكيشن
  * =====================================================================
  * ده الـ "backend" الخفيف بتاع الموقع: بيستقبل الحجز من الفورم،
  * يسجله صف في الشيت، يبعت إيميل نوتيفيكيشن، ويرجع الحجوزات
  * لصفحة الأدمن لما تطلبها بالمفتاح الصح.
  *
  * الإعداد (مرة واحدة بس):
- *  1) اعمل Google Sheet جديد وسميه مثلًا "MindForge Bookings".
+ *  1) اعمل Google Sheet جديد وسميه مثلًا "Mindivora Bookings".
  *  2) من الشيت: Extensions ← Apps Script، امسح أي كود والصق الكود ده كله.
  *  3) عدّل السطرين اللي تحت: NOTIFICATION_EMAIL (إيميلك) و ADMIN_TOKEN
  *     (مفتاح سري طويل من اختيارك — ده اللي هتكتبه في صفحة الحجوزات).
@@ -71,7 +71,7 @@ function submitBooking_(d) {
 
 function sendNotification_(d) {
   if (!NOTIFICATION_EMAIL || NOTIFICATION_EMAIL.indexOf("CHANGE_ME") === 0) return;
-  var subject = "🔔 حجز جديد في MindForge: " + (d.studentName || "") + " — " + (d.course || "");
+  var subject = "🔔 حجز جديد في Mindivora: " + (d.studentName || "") + " — " + (d.course || "");
   var body = [
     "وصل حجز جديد من الموقع:",
     "",
@@ -116,7 +116,7 @@ function doGet(e) {
       result = { ok: true, bookings: readBookings_() };
     }
   } else {
-    result = { ok: true, service: "MindForge bookings" };
+    result = { ok: true, service: "Mindivora bookings" };
   }
   var text = JSON.stringify(result);
   if (callback) {
