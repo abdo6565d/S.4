@@ -45,7 +45,7 @@ export default function Hero() {
         <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
           className="relative mx-auto w-full max-w-[680px]">
           <div aria-hidden className="absolute -inset-3 blob-photo bg-gradient-to-br from-navy-50 via-white to-brand-50" />
-          <Image src={asset("/images/hero-kids.jpg")} alt="MindForge students building a robot, coding a game and designing in 3D"
+          <Image src={asset("/images/hero-kids.jpg")} alt="Mindivora students building a robot, coding a game and designing in 3D"
             width={1050} height={515} priority
             className="blob-photo relative aspect-[2/1.18] w-full object-cover shadow-card" />
           {chips.map((chip) => (
