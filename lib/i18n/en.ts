@@ -46,9 +46,9 @@ export const en = {
     summary: "Booking summary", total: "Level price", error: "Something went wrong. Please check the form and try again.",
     sessionsInfo: "8 sessions × 90 minutes · 2 per week · 4 weeks · Online",
   },
-  footer: { tagline: "STEAM and Robotics Education", rights: "MindForge", learn: "Learn • Build • Create • Innovate", facebook: "Follow us on Facebook", messageFacebook: "Message us on Facebook" },
+  footer: { tagline: "STEAM and Robotics Education", rights: "Mindivora", learn: "Learn • Build • Create • Innovate", facebook: "Follow us on Facebook", messageFacebook: "Message us on Facebook" },
   about: {
-    body: "MindForge is a STEAM and Robotics Education platform offering hands-on courses in Robotics, Game Development, Mobile Development, Web Development and 3D Design. Each level is 8 sessions, 2 sessions per week over 4 weeks, and ends with a final project the student builds and presents.",
+    body: "Mindivora is a STEAM and Robotics Education platform offering hands-on courses in Robotics, Game Development, Mobile Development, Web Development and 3D Design. Each level is 8 sessions, 2 sessions per week over 4 weeks, and ends with a final project the student builds and presents.",
   },
   trial: {
     cta: "Book a free trial session", free: "FREE", title: "Book a free trial session",
@@ -61,7 +61,7 @@ export const en = {
   },
   offer: { banner: "🎉 New Year discount 30% on all courses and levels — EGP 980 instead of EGP 1,400 per level. Limited places!", cta: "Book now" },
   faq: {
-    title: "Frequently Asked Questions about Learning at MindForge", sub: "Everything you need to know before your child starts with us.",
+    title: "Frequently Asked Questions about Learning at Mindivora", sub: "Everything you need to know before your child starts with us.",
     items: [
       ["How does a level work online?", "Each level is 8 live online sessions with an instructor, 90 minutes each, 2 per week over 4 weeks. Groups are small (max 6 students) so every child gets real attention and builds hands-on in every session."],
       ["What does my child need to start?", "Just a laptop or computer and a stable internet connection — that is enough for most courses (games, mobile, web, and 3D design). For Robotics we guide you step by step to the right tools or kit for your child's level before starting, so no need to worry about equipment."],
@@ -73,7 +73,7 @@ export const en = {
       ["What is the final project?", "At the end of each level your child builds a complete real project on their own — a robot, a game, an app, a website, or a 3D model — and presents it in a showcase session. It is your practical proof of what they learned."],
     ],
   },
-  projects: { title: "Student Projects", sub: "Real projects built by our students in MindForge courses." },
+  projects: { title: "Student Projects", sub: "Real projects built by our students in Mindivora courses." },
   delivery: { online: "Online", inPerson: "In-person", both: "Online & In-person", liveOnline: "Live online classes" },
 };
 export type Dictionary = typeof en;
