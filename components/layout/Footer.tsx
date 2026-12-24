@@ -11,7 +11,7 @@ export default function Footer() {
     <footer className="bg-navy-900 text-white">
       <div className="mx-auto grid max-w-[1200px] gap-10 px-6 py-12 sm:grid-cols-3 sm:px-10">
         <div>
-          <Image src={asset("/logo/mindforge-logo.png")} alt="MindForge" width={220} height={132} className="h-20 w-auto" />
+          <Image src={asset("/logo/mindivora-logo-light.png")} alt="Mindivora" width={220} height={132} className="h-20 w-auto" />
           <p className="mt-3 max-w-xs text-sm leading-relaxed text-white/70">{t.footer.tagline}</p>
         </div>
         <nav aria-label={t.nav.courses} className="flex flex-col items-start gap-2.5">
@@ -21,12 +21,12 @@ export default function Footer() {
           ))}
         </nav>
         <nav className="flex flex-col items-start gap-2.5">
-          <p className="mb-1 text-sm font-extrabold text-white">MindForge</p>
+          <p className="mb-1 text-sm font-extrabold text-white">Mindivora</p>
           <Link href="/about" className={linkCls}>{t.nav.about}</Link>
         </nav>
       </div>
       <div className="border-t border-white/10 px-4 py-4 text-center text-xs text-white/50">
-        © {new Date().getFullYear()} MindForge — {t.footer.tagline}
+        © {new Date().getFullYear()} Mindivora — {t.footer.tagline}
       </div>
     </footer>
   );
