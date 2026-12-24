@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useApp } from "@/components/providers/AppProviders";
-import { MINDFORGE_FACEBOOK } from "@/data/social";
+import { MINDIVORA_FACEBOOK } from "@/data/social";
 
 /**
  * Floating side rail on the left, matching the Space:
@@ -23,7 +23,7 @@ export default function FacebookFloat() {
     <div dir="ltr" className="fixed left-0 top-1/2 z-50 flex -translate-y-1/2 items-center">
       <div className="flex flex-col overflow-hidden rounded-r-2xl shadow-glow">
         <a
-          href={MINDFORGE_FACEBOOK}
+          href={MINDIVORA_FACEBOOK}
           target="_blank"
           rel="noreferrer"
           aria-label={ar ? "فيسبوك" : "Facebook"}
@@ -64,7 +64,7 @@ export default function FacebookFloat() {
           </p>
           <div className="flex flex-col gap-1.5 text-sm font-bold">
             <a
-              href={MINDFORGE_FACEBOOK}
+              href={MINDIVORA_FACEBOOK}
               target="_blank"
               rel="noreferrer"
               className="rounded-xl bg-[#1877f2]/10 px-3 py-2.5 text-[#1466d6] transition hover:bg-[#1877f2]/20"
