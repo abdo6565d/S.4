@@ -18,8 +18,8 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-navy-100/80 bg-white/95 shadow-[0_2px_18px_rgba(8,37,68,.06)] backdrop-blur">
       <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-2 sm:px-8">
-        <Link href="/" className="shrink-0" aria-label="MindForge home">
-          <Image src={asset("/logo/mindforge-logo.png")} alt="MindForge — STEAM and Robotics Education" width={170} height={102} className="h-14 w-auto sm:h-16" priority />
+        <Link href="/" className="shrink-0" aria-label="Mindivora home">
+          <Image src={asset("/logo/mindivora-logo.png")} alt="Mindivora — STEAM and Robotics Education" width={170} height={102} className="h-14 w-auto sm:h-16" priority />
         </Link>
         <nav className="hidden items-center gap-8 text-[17px] font-semibold text-navy-900 xl:flex">
           {links.map(([href, label]) => (
