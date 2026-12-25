@@ -11,7 +11,7 @@ export default function Header() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const links = [
-    ["/courses", t.nav.courses], ["/courses#courses", t.nav.levels],
+    ["/courses", t.nav.courses],
     ["/#partners", t.nav.partners], ["/about", t.nav.about],
   ] as const;
   const isActive = (href: string) => href === "/courses" ? pathname.startsWith("/courses") : pathname === href;
