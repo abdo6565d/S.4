@@ -25,20 +25,61 @@ export function currentMonth(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
+/** أرقام عربية (٣) وإنجليزية تبقى أرقام عادية. */
+function latinDigits(t: string): string {
+  return (t || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+}
+/** اسم اليوم بأي كتابة (الاحد/الأحد/الاربعاء…) يرجع بالكتابة الموحدة. */
+export function normalizeDay(day: string): string {
+  const clean = (day || "").trim().replace(/[ً-ٰٟ]/g, "")
+    .replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/^و/, "").trim();
+  const map: Record<string, string> = {
+    "السبت": "السبت", "الاحد": "الأحد", "الاثنين": "الاثنين", "الاتنين": "الاثنين",
+    "الثلاثاء": "الثلاثاء", "التلات": "الثلاثاء", "الثلاث": "الثلاثاء",
+    "الاربعاء": "الأربعاء", "الاربع": "الأربعاء", "الخميس": "الخميس", "الجمعه": "الجمعة",
+  };
+  return map[clean] ?? (day || "").trim();
+}
+/**
+ * أي كتابة للساعة ترجع HH:MM (24 ساعة) عشان خانة الوقت تقراها:
+ * "17:00" و"5:00 مساءً" و"5 PM" و"٣" و"3" (ساعة لوحدها = بعد الضهر،
+ * لأن جلسات الأكاديمية بعد الضهر). اللي ما يتفهمش يرجع فاضي.
+ */
+export function normalizeTime(t: string): string {
+  const raw = latinDigits(t || "").trim();
+  if (!raw) return "";
+  const pm = /مساء|م\.|\bpm\b/i.test(raw);
+  const am = /صباح|ص\.|\bam\b/i.test(raw);
+  const m = /(\d{1,2})(?:[:.](\d{1,2}))?/.exec(raw);
+  if (!m) return "";
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (h > 23 || min > 59) return "";
+  if (pm && h < 12) h += 12;
+  else if (am && h === 12) h = 0;
+  else if (!pm && !am && !m[2] && h >= 1 && h <= 11) h += 12; // "3" لوحدها = 3 العصر
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
 export function formatTime(t: string): string {
-  const m = /^(\d{1,2}):(\d{2})$/.exec((t || "").trim());
-  if (!m) return t || "";
-  let h = Number(m[1]); const min = m[2];
+  const norm = normalizeTime(t);
+  if (!norm) return t || "";
+  const [hh, min] = norm.split(":");
+  let h = Number(hh);
   const suffix = h >= 12 ? "مساءً" : "صباحًا";
   h = h % 12 === 0 ? 12 : h % 12;
   return `${h}:${min} ${suffix}`;
 }
-/** مواعيد الجروب: الجدول الجديد لو موجود، وإلا الأيام/الساعة القدام. */
+/** مواعيد الجروب: الجدول الجديد لو موجود، وإلا الأيام/الساعة القدام بأي كتابة. */
 export function groupSchedule(g?: PortalGroup | null): ScheduleSlot[] {
   if (!g) return [];
-  if (Array.isArray(g.schedule) && g.schedule.length) return g.schedule;
-  if (g.days) return g.days.split(/[-،,/]/).map((d) => d.trim()).filter(Boolean)
-    .map((day) => ({ day, time: g.session_time || "" }));
+  if (Array.isArray(g.schedule) && g.schedule.length) {
+    return g.schedule
+      .map((s) => ({ day: normalizeDay(s?.day ?? ""), time: normalizeTime(s?.time ?? "") }))
+      .filter((s) => s.day);
+  }
+  if (g.days) return g.days.split(/[-،,/+]|\s+و(?=ال)/).map((d) => normalizeDay(d)).filter(Boolean)
+    .map((day) => ({ day, time: normalizeTime(g.session_time || "") }));
   return [];
 }
 export interface Enrollment {
@@ -187,11 +228,21 @@ export async function deleteStudent(id: string) {
   const { error } = await sb().from("profiles").delete().eq("id", id);
   if (error) throw error;
 }
-export async function saveGroup(g: Partial<PortalGroup> & { name: string }) {
-  const q = g.id
-    ? sb().from("portal_groups").update(g).eq("id", g.id)
-    : sb().from("portal_groups").insert(g);
-  const { error } = await q; if (error) throw error;
+/** بيرجع false لو اتحفظ من غير جدول المواعيد لأن عمود schedule لسه مش موجود. */
+export async function saveGroup(g: Partial<PortalGroup> & { name: string }): Promise<boolean> {
+  const runSave = (payload: Partial<PortalGroup>) => g.id
+    ? sb().from("portal_groups").update(payload).eq("id", g.id)
+    : sb().from("portal_groups").insert(payload);
+  const { error } = await runSave(g);
+  if (!error) return true;
+  const msg = (error as { message?: string }).message ?? "";
+  if (g.schedule && /schedule|schema cache|column/i.test(msg)) {
+    const { schedule: _ignored, ...legacy } = g;
+    const retry = await runSave(legacy);
+    if (!retry.error) return false;
+    throw retry.error;
+  }
+  throw error;
 }
 export async function deleteGroup(id: string) {
   const { error } = await sb().from("portal_groups").delete().eq("id", id);

@@ -4,14 +4,14 @@
  * رابط جلسة لكل جروب، طلاب، دفع شهري، حضور جروب كامل، ورسائل.
  * الكورسات والليفلز من بيانات الموقع نفسها (data/courses).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchGroups, fetchAllEnrollments, fetchAllAttendance, fetchMessages,
   fetchAllPayments, createStudentAccount, updateStudentVisibility, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   savePayment, deletePayment, markAttendanceBulk, deleteAttendance, markMessageRead,
-  WEEK_DAYS, currentMonth, formatTime, groupSchedule,
+  WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow,
   type PortalMessage, type Payment, type ScheduleSlot,
 } from "@/lib/supabase/portal";
@@ -34,6 +34,9 @@ export default function PortalManager() {
   const [messages, setMessages] = useState<PortalMessage[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [error, setError] = useState("");
+  const [paymentsMissing, setPaymentsMissing] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const groupFormRef = useRef<HTMLElement>(null);
   const [notice, setNotice] = useState("");
 
   const [studentForm, setStudentForm] = useState({
@@ -54,16 +57,22 @@ export default function PortalManager() {
   const [attMarks, setAttMarks] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
-    try {
-      const [s, g, e, a, m, p] = await Promise.all([
-        fetchStudents(), fetchGroups(), fetchAllEnrollments(),
-        fetchAllAttendance(), fetchMessages(), fetchAllPayments(),
-      ]);
-      setStudents(s); setGroups(g); setEnrollments(e);
-      setAttendance(a); setMessages(m); setPayments(p); setError("");
-    } catch {
-      setError("مش قادر أجيب بيانات البورتال. اتأكد إنك شغلت ملف supabase/portal-update-1.sql في SQL Editor.");
-    }
+    // كل قسم لوحده: لو جدول الدفع الشهري لسه مش موجود، باقي الأقسام تشتغل عادي.
+    const [s, g, e, a, m, p] = await Promise.allSettled([
+      fetchStudents(), fetchGroups(), fetchAllEnrollments(),
+      fetchAllAttendance(), fetchMessages(), fetchAllPayments(),
+    ]);
+    if (s.status === "fulfilled") setStudents(s.value);
+    if (g.status === "fulfilled") setGroups(g.value);
+    if (e.status === "fulfilled") setEnrollments(e.value);
+    if (a.status === "fulfilled") setAttendance(a.value);
+    if (m.status === "fulfilled") setMessages(m.value);
+    if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
+    else setPaymentsMissing(true);
+    const coreFailed = [s, g, e, a, m].some((r) => r.status === "rejected");
+    setError(coreFailed
+      ? "في بيانات مش قادر أجيبها. اتأكد إنك مسجل دخولك كأدمن وإن ملفات إعداد البورتال اتشغلت في SQL Editor."
+      : "");
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -71,10 +80,17 @@ export default function PortalManager() {
     try { await fn(); setNotice(ok); setError(""); await load(); }
     catch (e) {
       setNotice("");
-      setError(e instanceof Error && e.message.includes("duplicate")
-        ? "البيانات دي موجودة أصلًا (إيميل أو اشتراك مكرر)."
-        : e instanceof Error && /[\u0600-\u06FF]/.test(e.message)
-          ? e.message : "حصلت مشكلة، جرب تاني.");
+      const raw = e instanceof Error ? e.message
+        : (e as { message?: string })?.message ?? "";
+      setError(/duplicate|unique/i.test(raw)
+        ? "البيانات دي موجودة أصلًا: الطالب مشترك في الجروب ده قبل كده، فمش هيتسجل تاني. عدّل دفع الشهر من قسم الدفع الشهري."
+        : /payments|schedule|schema cache|does not exist|relation/i.test(raw)
+          ? "في جزء من إعداد البورتال لسه ناقص في Supabase. شغل ملف supabase/portal-update-1.sql مرة واحدة في SQL Editor وبعدين جرب تاني."
+          : /permission|policy|row-level/i.test(raw)
+            ? "صلاحياتك الحالية مش أدمن، فالحفظ اترفض. سجل خروج وادخل بإيميل الأدمن."
+            : /[\u0600-\u06FF]/.test(raw) ? raw : "حصلت مشكلة، جرب تاني.");
+    } finally {
+      topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -112,20 +128,27 @@ export default function PortalManager() {
     const level = levels.some((l, i) => `Level ${i + 1} — ${l.title}` === g.level)
       ? g.level : `Level 1 — ${levels[0].title}`;
     const schedule = groupSchedule(g).map((s) => ({
-      day: WEEK_DAYS.includes(s.day) ? s.day : "السبت",
-      time: /^\d{1,2}:\d{2}$/.test(s.time) ? s.time.padStart(5, "0") : "17:00",
+      day: WEEK_DAYS.includes(normalizeDay(s.day)) ? normalizeDay(s.day) : "السبت",
+      time: normalizeTime(s.time) || "17:00",
     }));
     setGroupForm({
       id: g.id, name: g.name, course, level,
       schedule: schedule.length ? schedule : [{ day: "السبت", time: "17:00" }],
       session_link: g.session_link,
     });
+    groupFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   return (
-    <div className="mt-6 space-y-6">
+    <div ref={topRef} className="mt-6 space-y-6">
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
+      {paymentsMissing && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+          ⚠️ جدول الدفع الشهري لسه مش موجود في Supabase، فالدفع الشهري مش هيتسجل. شغل ملف
+          supabase/portal-update-1.sql مرة واحدة في SQL Editor. باقي الأقسام شغالة عادي.
+        </p>
+      )}
       {missingThisMonth.length > 0 && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
@@ -135,7 +158,7 @@ export default function PortalManager() {
       )}
 
       {/* ---------- الجروبات ---------- */}
-      <section className={cardCls}>
+      <section ref={groupFormRef} className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">👥 الجروبات</h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <input className={inputCls} placeholder="اسم الجروب (مثال: RoboTeam1)" value={groupForm.name}
@@ -167,14 +190,14 @@ export default function PortalManager() {
                 onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, time: e.target.value } : s) })} />
               <span className="font-bold text-navy-700/80">{slot.day} {formatTime(slot.time)}</span>
               {groupForm.schedule.length > 1 && (
-                <button className={`${ghostCls} text-red-600`}
+                <button type="button" className={`${ghostCls} text-red-600`}
                   onClick={() => setGroupForm({ ...groupForm, schedule: groupForm.schedule.filter((_, j) => j !== i) })}>
                   شيل اليوم
                 </button>
               )}
             </div>
           ))}
-          <button className={ghostCls}
+          <button type="button" className={ghostCls}
             onClick={() => setGroupForm({ ...groupForm, schedule: [...groupForm.schedule, { day: "الأربعاء", time: "17:00" }] })}>
             ➕ ضيف يوم تاني
           </button>
@@ -183,21 +206,24 @@ export default function PortalManager() {
           value={groupForm.session_link}
           onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
         <div className="mt-4 flex gap-2">
-          <button className={btnCls} disabled={!groupForm.name.trim()}
+          <button type="button" className={btnCls} disabled={!groupForm.name.trim()}
             onClick={() => void act(async () => {
-              await saveGroup({
+              const scheduleSaved = await saveGroup({
                 id: groupForm.id || undefined, name: groupForm.name,
                 course: groupForm.course, level: groupForm.level,
                 schedule: groupForm.schedule,
-                days: groupForm.schedule.map((s) => s.day).join(" و"),
+                days: groupForm.schedule.map((s) => s.day).join("، "),
                 session_time: groupForm.schedule[0] ? formatTime(groupForm.schedule[0].time) : "",
                 session_link: groupForm.session_link.trim(),
               });
               resetGroupForm();
-            }, "اتحفظ الجروب ✅")}>
+              if (!scheduleSaved) {
+                throw new Error("اتحفظ الجروب، بس ساعات كل يوم لسه محتاجة ملف supabase/portal-update-1.sql يتشغل في SQL Editor عشان تتسجل.");
+              }
+            }, "اتحفظ الجروب بمواعيده ✅")}>
             {groupForm.id ? "احفظ التعديل" : "ضيف جروب"}
           </button>
-          {groupForm.id && <button className={ghostCls} onClick={resetGroupForm}>إلغاء</button>}
+          {groupForm.id && <button type="button" className={ghostCls} onClick={resetGroupForm}>إلغاء</button>}
         </div>
         <ul className="mt-4 space-y-3">
           {groups.map((g) => (
@@ -207,8 +233,8 @@ export default function PortalManager() {
                   {g.name} <span className="font-medium text-navy-700/70">— {g.course} · {g.level}</span>
                 </span>
                 <span className="flex gap-2">
-                  <button className={ghostCls} onClick={() => editGroup(g)}>تعديل</button>
-                  <button className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteGroup(g.id), "اتمسح الجروب")}>مسح</button>
+                  <button type="button" className={ghostCls} onClick={() => editGroup(g)}>تعديل</button>
+                  <button type="button" className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteGroup(g.id), "اتمسح الجروب")}>مسح</button>
                 </span>
               </div>
               <p className="mt-1.5 font-medium text-navy-800">
@@ -220,7 +246,7 @@ export default function PortalManager() {
                   placeholder="الصق رابط الجلسة هنا وهيظهر لكل طلاب الجروب"
                   value={linkDrafts[g.id] ?? g.session_link}
                   onChange={(e) => setLinkDrafts({ ...linkDrafts, [g.id]: e.target.value })} />
-                <button className={btnCls}
+                <button type="button" className={btnCls}
                   onClick={() => void act(async () => {
                     await saveGroup({ id: g.id, name: g.name, session_link: (linkDrafts[g.id] ?? g.session_link).trim() });
                   }, "اتحفظ رابط الجلسة، وهيظهر لكل طلاب الجروب 🎟️")}>
@@ -270,7 +296,7 @@ export default function PortalManager() {
             إظهار الدفع للطالب
           </label>
         </div>
-        <button className={`${btnCls} mt-4`}
+        <button type="button" className={`${btnCls} mt-4`}
           disabled={creatingStudent || !studentForm.name.trim() || !studentForm.email.trim() || studentForm.password.length < 6}
           onClick={() => void (async () => {
             setCreatingStudent(true);
@@ -332,7 +358,7 @@ export default function PortalManager() {
                     onChange={(e) => void act(() => updateStudentVisibility(s.id, { show_attendance: e.target.checked }), "اتحدثت إعدادات الظهور")} />
                   إظهار الحضور
                 </label>
-                <button className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteStudent(s.id), "اتمسح الطالب")}>مسح</button>
+                <button type="button" className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteStudent(s.id), "اتمسح الطالب")}>مسح</button>
               </span>
             </li>
           ))}
@@ -371,8 +397,11 @@ export default function PortalManager() {
             إظهار الدفع للطالب
           </label>
         </div>
-        <button className={`${btnCls} mt-4`} disabled={!enrollForm.student_id || !enrollForm.group_id}
+        <button type="button" className={`${btnCls} mt-4`} disabled={!enrollForm.student_id || !enrollForm.group_id}
           onClick={() => void act(async () => {
+            if (enrollments.some((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id)) {
+              throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. عدّل دفع الشهر من قسم تسجيل / تعديل دفع شهر تحت.");
+            }
             const enrollmentId = await createEnrollment({
               student_id: enrollForm.student_id, group_id: enrollForm.group_id,
               payment_status: enrollForm.payment_status,
@@ -437,7 +466,7 @@ export default function PortalManager() {
           <input className={inputCls} placeholder="ملحوظة (اختياري)" value={payForm.note}
             onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} />
         </div>
-        <button className={`${btnCls} mt-4`} disabled={!payForm.enrollment_id || !payForm.month}
+        <button type="button" className={`${btnCls} mt-4`} disabled={!payForm.enrollment_id || !payForm.month}
           onClick={() => void act(async () => {
             const enr = enrollments.find((e) => e.id === payForm.enrollment_id);
             if (!enr) throw new Error("no-enrollment");
@@ -466,11 +495,11 @@ export default function PortalManager() {
                       : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
                   </span>
                   <span className="flex flex-wrap gap-2">
-                    <button className={ghostCls}
+                    <button type="button" className={ghostCls}
                       onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
                       {e.show_payment ? "اخفي الدفع عن الطالب" : "اظهر الدفع للطالب"}
                     </button>
-                    <button className={`${ghostCls} text-red-600`}
+                    <button type="button" className={`${ghostCls} text-red-600`}
                       onClick={() => void act(() => deleteEnrollment(e.id), "اتمسح الاشتراك")}>مسح الاشتراك</button>
                   </span>
                 </div>
@@ -479,7 +508,7 @@ export default function PortalManager() {
                     {history.map((p) => (
                       <span key={p.id} className="inline-flex items-center">
                         <span dir="ltr">{p.month}</span>:{payChip(p.status, p.amount_paid, p.amount_due)}
-                        <button className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
+                        <button type="button" className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
                           onClick={() => void act(() => deletePayment(p.id), "اتمسح دفع الشهر")}>✕</button>
                       </span>
                     ))}
@@ -519,12 +548,12 @@ export default function PortalManager() {
                           {e.profiles?.name || studentName(e.student_id)}
                         </span>
                         <span className="flex gap-2">
-                          <button
+                          <button type="button"
                             className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${present ? "bg-emerald-500 text-white ring-emerald-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-emerald-400"}`}
                             onClick={() => setAttMarks({ ...attMarks, [e.id]: true })}>
                             حاضر ✅
                           </button>
-                          <button
+                          <button type="button"
                             className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${!present ? "bg-red-500 text-white ring-red-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-red-400"}`}
                             onClick={() => setAttMarks({ ...attMarks, [e.id]: false })}>
                             غايب ❌
@@ -534,7 +563,7 @@ export default function PortalManager() {
                     );
                   })}
                 </ul>
-                <button className={`${btnCls} mt-4`} disabled={!attDate}
+                <button type="button" className={`${btnCls} mt-4`} disabled={!attDate}
                   onClick={() => void act(async () => {
                     await markAttendanceBulk(attEnrollments.map((e) => ({
                       enrollment_id: e.id, student_id: e.student_id,
@@ -555,7 +584,7 @@ export default function PortalManager() {
                   {a.present ? "حاضر ✅" : "غايب ❌"}
                 </span>
               </span>
-              <button className={`${ghostCls} text-red-600`}
+              <button type="button" className={`${ghostCls} text-red-600`}
                 onClick={() => void act(() => deleteAttendance(a.id), "اتمسح سجل الحضور")}>مسح</button>
             </li>
           ))}
@@ -579,7 +608,7 @@ export default function PortalManager() {
               </p>
               <p className="mt-1 font-medium text-navy-800">{m.body}</p>
               {!m.is_read && (
-                <button className={`${ghostCls} mt-3`}
+                <button type="button" className={`${ghostCls} mt-3`}
                   onClick={() => void act(() => markMessageRead(m.id), "اتعلمت كمقروءة")}>
                   علمها كمقروءة
                 </button>
