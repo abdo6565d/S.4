@@ -4,13 +4,14 @@
  * لكل سيشن، ورسائل طلابه والرد عليها. ما يشوفش دفع ولا حجوزات
  * ولا جروبات مش بتاعته (RLS في Supabase بيقصر كل حاجة على جروباته).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchTeacherGroups, fetchTeacherEnrollments, fetchTeacherAttendance,
   fetchTeacherMessages, markAttendanceBulk, replyAsTeacher, markMessageRead,
   formatTime, groupSchedule,
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
 } from "@/lib/supabase/portal";
+import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -29,6 +30,8 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
   const [attMarks, setAttMarks] = useState<Record<string, boolean>>({});
   const [savingAtt, setSavingAtt] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [toast, setToast] = useState("");
+  const knownMessageIds = useRef<Set<string> | null>(null);
 
   const load = useCallback(async () => {
     const [g, e, a, m] = await Promise.allSettled([
@@ -38,12 +41,44 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     if (g.status === "fulfilled") setGroups(g.value);
     if (e.status === "fulfilled") setEnrollments(e.value);
     if (a.status === "fulfilled") setAttendance(a.value);
-    if (m.status === "fulfilled") setMessages(m.value);
+    if (m.status === "fulfilled") {
+      knownMessageIds.current = new Set(m.value.map((x) => x.id));
+      setMessages(m.value);
+    }
     setError([g, e, m].some((r) => r.status === "rejected")
       ? "في بيانات مش قادر أجيبها. جرب تاني، ولو المشكلة فضلت كلم الإدارة."
       : "");
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  // تحديث تلقائي للرسائل كل 5 ثواني والبورتال مفتوح (بيقف والتاب مخفي).
+  useEffect(() => {
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const msgs = await fetchTeacherMessages();
+        const known = knownMessageIds.current;
+        const fresh = known
+          ? msgs.filter((m) => m.sender_role !== "teacher" && !known.has(m.id))
+          : [];
+        knownMessageIds.current = new Set(msgs.map((m) => m.id));
+        setMessages(msgs);
+        if (fresh.length) {
+          const name = fresh[0].profiles?.name;
+          setToast(fresh.length === 1
+            ? `وصلتك رسالة جديدة${name ? ` من ${name}` : " من طالب"}`
+            : `وصلك ${fresh.length} رسائل جديدة من طلابك`);
+        }
+      } catch { /* هنحاول تاني في اللفة الجاية */ }
+    };
+    const timer = setInterval(() => void tick(), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 10000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const studentsOf = useCallback(
     (groupId: string) => enrollments.filter((e) => e.group_id === groupId),
@@ -102,8 +137,22 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     }
   }
 
+  const openMessages = () => {
+    setToast("");
+    scrollToPortalMessages();
+    const unreadMsgs = messages.filter((m) => m.sender_role !== "teacher" && !m.is_read);
+    if (unreadMsgs.length) {
+      setMessages(messages.map((m) => ({ ...m, is_read: true })));
+      void Promise.all(unreadMsgs.map((m) => markMessageRead(m.id))).catch(() => undefined);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-extrabold text-navy-900">👨‍🏫 بورتال المدرس</p>
+        <NotificationBell unread={unread} onClick={openMessages} />
+      </div>
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
 
@@ -220,7 +269,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
       </section>
 
       {/* ---------- رسائل الطلاب ---------- */}
-      <section className={cardCls}>
+      <section id="portal-messages" className={`${cardCls} scroll-mt-6`}>
         <h2 className="text-xl font-extrabold text-navy-900">
           ✉️ رسائل طلابي
           {unread > 0 && <span className="ms-2 rounded-full bg-brand-500 px-3 py-1 text-sm font-extrabold text-white">{unread} جديدة</span>}
@@ -292,6 +341,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
           })}
         </div>
       </section>
+      <MessageToast text={toast} onClick={openMessages} onDismiss={() => setToast("")} />
     </div>
   );
 }

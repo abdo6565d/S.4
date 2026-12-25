@@ -5,7 +5,7 @@
  * الطالب يشوف كورساته والدفع والحضور ويراسل مدرس جروبه (قراءة بس).
  * المدرس يشوف جروباته وطلابه ويعلّم الحضور ويرد على الرسائل.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { asset } from "@/lib/asset";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
@@ -17,6 +17,7 @@ import {
   type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
 } from "@/lib/supabase/portal";
 import TeacherPortal from "@/components/portal/TeacherPortal";
+import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -36,6 +37,19 @@ export default function PortalPage() {
   const [messages, setMessages] = useState<PortalMessage[]>([]);
   const [teachersById, setTeachersById] = useState<Record<string, Profile>>({});
   const [recipientGroup, setRecipientGroup] = useState("");
+  const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
+  const [toast, setToast] = useState("");
+  const knownMessageIds = useRef<Set<string> | null>(null);
+  const messagesSectionRef = useRef<HTMLDivElement | null>(null);
+  const messagesVisible = useRef(false);
+
+  const markMessagesSeen = useCallback((msgs: PortalMessage[], profileId: string) => {
+    const latest = msgs.filter((m) => m.sender_role === "teacher")
+      .reduce((max, m) => (m.created_at > max ? m.created_at : max), "");
+    const seenAt = latest || new Date().toISOString();
+    try { localStorage.setItem(`mindivora-portal-last-seen-${profileId}`, seenAt); } catch { /* خاص */ }
+    setLastSeenAt(seenAt);
+  }, []);
 
   const load = useCallback(async (expected?: "student" | "teacher") => {
     setState("loading"); setError("");
@@ -63,6 +77,8 @@ export default function PortalPage() {
           fetchMyMessages().catch(() => [] as PortalMessage[]),
         ]);
         setEnrollments(enr); setAttendance(att); setPayments(pay); setMessages(msgs);
+        knownMessageIds.current = new Set(msgs.map((m) => m.id));
+        try { setLastSeenAt(localStorage.getItem(`mindivora-portal-last-seen-${p.id}`)); } catch { setLastSeenAt(null); }
         const teacherIds = enr.map((e) => e.portal_groups?.teacher_id ?? "").filter(Boolean);
         const teacherProfiles = await fetchProfilesByIds(teacherIds).catch(() => [] as Profile[]);
         setTeachersById(Object.fromEntries(teacherProfiles.map((t) => [t.id, t])));
@@ -81,6 +97,47 @@ export default function PortalPage() {
       void hasPortalSession().then((ok) => { if (ok) void load(); });
     }
   }, [load]);
+
+  // تحديث تلقائي للرسائل كل 5 ثواني والبورتال مفتوح (بيقف والتاب مخفي).
+  useEffect(() => {
+    if (!profile || profile.role !== "student") return;
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const msgs = await fetchMyMessages();
+        const known = knownMessageIds.current;
+        const fresh = known
+          ? msgs.filter((m) => m.sender_role === "teacher" && !known.has(m.id))
+          : [];
+        knownMessageIds.current = new Set(msgs.map((m) => m.id));
+        setMessages(msgs);
+        if (fresh.length) {
+          if (messagesVisible.current) markMessagesSeen(msgs, profile.id);
+          else setToast(fresh.length === 1 ? "وصلتك رسالة جديدة من مدرسك" : `وصلك ${fresh.length} رسائل جديدة من مدرسك`);
+        }
+      } catch { /* هنحاول تاني في اللفة الجاية */ }
+    };
+    const timer = setInterval(() => void tick(), 5000);
+    return () => clearInterval(timer);
+  }, [profile, markMessagesSeen]);
+
+  // لو قسم الرسائل باين على الشاشة، الرسائل اللي فيه تعتبر مقروءة.
+  useEffect(() => {
+    if (!profile || profile.role !== "student" || !messagesSectionRef.current) return;
+    const el = messagesSectionRef.current;
+    const observer = new IntersectionObserver((entries) => {
+      messagesVisible.current = entries.some((e) => e.isIntersecting);
+      if (messagesVisible.current) markMessagesSeen(messages, profile.id);
+    }, { threshold: 0.15 });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [profile, messages, markMessagesSeen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 10000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   async function login() {
     setState("loading"); setError("");
@@ -101,7 +158,9 @@ export default function PortalPage() {
     try {
       await sendPortalMessage(profile.id, message.trim(), teacherId, target?.group_id ?? null);
       setMessage(""); setSent(true);
-      setMessages(await fetchMyMessages().catch(() => messages));
+      const msgs = await fetchMyMessages().catch(() => messages);
+      knownMessageIds.current = new Set(msgs.map((m) => m.id));
+      setMessages(msgs);
     } catch { setError("الرسالة ما اتبعتتش، جرب تاني."); }
   }
 
@@ -151,6 +210,15 @@ export default function PortalPage() {
   }
 
   const presentCount = attendance.filter((a) => a.present).length;
+  const unreadCount = profile.role === "student"
+    ? messages.filter((m) => m.sender_role === "teacher" &&
+        (!lastSeenAt || new Date(m.created_at).getTime() > new Date(lastSeenAt).getTime())).length
+    : 0;
+  const openMessages = () => {
+    setToast("");
+    if (profile.role === "student") markMessagesSeen(messages, profile.id);
+    scrollToPortalMessages();
+  };
 
   return (
     <main dir="rtl" className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -158,6 +226,9 @@ export default function PortalPage() {
         <h1 className="text-3xl font-extrabold text-navy-900">
           أهلًا {profile.name || "بيك"} 👋
         </h1>
+        {profile.role === "student" && (
+          <NotificationBell unread={unreadCount} onClick={openMessages} />
+        )}
         <button onClick={() => { void portalSignOut(); setProfile(null); }}
           className="rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">
           تسجيل خروج
@@ -260,8 +331,11 @@ export default function PortalPage() {
             </>
           )}
 
-          <h2 className="mt-10 text-2xl font-extrabold text-navy-900">✉️ رسائل إلى المدرس</h2>
-          <div className={`${cardCls} mt-4`}>
+          <h2 id="portal-messages" className="mt-10 scroll-mt-6 text-2xl font-extrabold text-navy-900">
+            ✉️ رسائل إلى المدرس
+            {unreadCount > 0 && <span className="ms-2 rounded-full bg-red-500 px-3 py-1 text-sm font-extrabold text-white">{unreadCount} جديدة</span>}
+          </h2>
+          <div ref={messagesSectionRef} className={`${cardCls} mt-4`}>
             {enrollments.filter((e) => e.portal_groups?.teacher_id).length === 0 ? (
               <p className="font-medium text-navy-700/85">
                 لسه ما فيش مدرس متعين على جروبك، فالرسائل مش شغالة دلوقتي. كلم الإدارة لو محتاج حاجة ضرورية.
@@ -333,6 +407,7 @@ export default function PortalPage() {
           </div>
         </>
       )}
+      <MessageToast text={toast} onClick={openMessages} onDismiss={() => setToast("")} />
     </main>
   );
 }
