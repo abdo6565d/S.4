@@ -40,7 +40,7 @@ export const ar: Dictionary = {
     notes: "ملاحظات (اختياري)", notesPh: "أي حاجة تحب نعرفها عن ابنك؟",
     submitHint: "بياناتك هتوصلنا على طول وهنكلمك نأكد معاك الميعاد.",
     
-    phone: "رقم الموبايل", studentAge: "عمر الطالب", selectAge: "اختار العمر",
+    phone: "رقم الموبايل", studentAge: "عمر الطالب", selectAge: "اختار العمر", selectAgeFirst: "اختار العمر الأول",
     chooseCourse: "اختار الكورس", chooseLevel: "اختار المستوى",
     confirm: "تأكيد الحجز", sending: "جاري الإرسال…",
     successTitle: "وصلنا حجزك! 🎉", successSub: "شكرًا ليك. سجلنا الحجز وهنكلمك قريب نأكد معاك الميعاد المناسب.",

@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApp } from "@/components/providers/AppProviders";
 import { useStore } from "@/lib/services/content";
@@ -10,6 +10,13 @@ import type { AvailabilitySlot } from "@/lib/types";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none transition placeholder:text-navy-700/40 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-100";
 const DAYS_EN = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const AGE_FILTERED_COURSES = new Set(["web-development", "3d-design"]);
+
+function trackIncludesAge(track: string | undefined, age: number) {
+  const match = track?.match(/Ages\s+(\d+)\s*[–-]\s*(\d+)/i);
+  if (!match) return true;
+  return age >= Number(match[1]) && age <= Number(match[2]);
+}
 
 export default function BookingForm() {
   const { t, lang } = useApp();
@@ -31,7 +38,21 @@ export default function BookingForm() {
   ]);
   const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
-  const levelTitle = type === "trial" ? "Free trial session" : (level || course?.levels[0]?.title || "");
+  const studentAge = Number(age);
+  const ageFilteredCourse = AGE_FILTERED_COURSES.has(course?.slug ?? "");
+  const needsAgeForLevels = type === "level" && ageFilteredCourse && !studentAge;
+  const visibleLevels = useMemo(() => {
+    const levels = (course?.levels ?? []).map((item, index) => ({ item, index }));
+    if (!ageFilteredCourse) return levels;
+    if (!studentAge) return [];
+    return levels.filter(({ item }) => trackIncludesAge(item.track, studentAge));
+  }, [ageFilteredCourse, course?.levels, studentAge]);
+  const selectedLevel = visibleLevels.find(({ item }) => item.title === level)?.item;
+  const levelTitle = type === "trial" ? "Free trial session" : (selectedLevel?.title || visibleLevels[0]?.item.title || "");
+
+  useEffect(() => {
+    if (!needsAgeForLevels && level && !visibleLevels.some(({ item }) => item.title === level)) setLevel("");
+  }, [level, needsAgeForLevels, visibleLevels]);
   const timezone = useMemo(() => {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; }
   }, []);
@@ -145,8 +166,9 @@ export default function BookingForm() {
         {type === "level" && (
           <div>
             <label className="mb-1.5 block font-bold text-navy-900" htmlFor="level">{t.booking.chooseLevel}</label>
-            <select id="level" dir="ltr" value={levelTitle} onChange={(e) => setLevel(e.target.value)} className={`${inputCls} text-left`}>
-              {course?.levels.map((l, i) => (
+            <select id="level" dir="ltr" required disabled={needsAgeForLevels} value={levelTitle} onChange={(e) => setLevel(e.target.value)} className={`${inputCls} text-left disabled:cursor-not-allowed disabled:opacity-60`}>
+              {needsAgeForLevels && <option value="">{t.booking.selectAgeFirst}</option>}
+              {visibleLevels.map(({ item: l, index: i }) => (
                 <option key={`${l.title}-${i}`} value={l.title}>Level {i + 1} — {l.title}{l.track ? ` (${l.track})` : ""}</option>
               ))}
             </select>
@@ -190,7 +212,7 @@ export default function BookingForm() {
       </div>
 
       <div className="peach mt-6 flex items-center justify-between gap-3 rounded-2xl px-5 py-4 font-extrabold text-navy-900 ring-1 ring-brand-100">
-        <span>{t.booking.summary}: {course?.title}{type === "level" ? ` · ${levelTitle}` : ` · ${t.trial.typeTrial}`}</span>
+        <span>{t.booking.summary}: {course?.title}{type === "level" ? ` · ${levelTitle || t.booking.selectAgeFirst}` : ` · ${t.trial.typeTrial}`}</span>
         <span>{type === "trial" ? t.trial.free : <PriceLabel />}</span>
       </div>
       <div className="mt-5">

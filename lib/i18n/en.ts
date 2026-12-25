@@ -39,7 +39,7 @@ export const en = {
     notes: "Notes (optional)", notesPh: "Anything we should know about your child?",
     submitHint: "Your booking reaches us instantly and we will call you to confirm the time.",
     
-    phone: "Phone number", studentAge: "Student age", selectAge: "Select age",
+    phone: "Phone number", studentAge: "Student age", selectAge: "Select age", selectAgeFirst: "Select age first",
     chooseCourse: "Choose course", chooseLevel: "Choose level",
     confirm: "Confirm Booking", sending: "Sending…",
     successTitle: "Booking received! 🎉", successSub: "Thank you. We saved your booking and will contact you soon to confirm the time.",
