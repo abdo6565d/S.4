@@ -9,9 +9,37 @@ export interface Profile {
   show_payment: boolean; show_attendance: boolean; show_progress: boolean;
   created_at: string;
 }
+export interface ScheduleSlot { day: string; time: string }
 export interface PortalGroup {
   id: string; name: string; course: string; level: string;
   days: string; session_time: string; session_link: string; created_at: string;
+  schedule?: ScheduleSlot[] | null;
+}
+export interface Payment {
+  id: string; enrollment_id: string; student_id: string; month: string;
+  amount_due: number; amount_paid: number;
+  status: "full" | "partial" | "unpaid"; note: string; created_at: string;
+}
+export const WEEK_DAYS = ["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة"];
+export function currentMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+export function formatTime(t: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((t || "").trim());
+  if (!m) return t || "";
+  let h = Number(m[1]); const min = m[2];
+  const suffix = h >= 12 ? "مساءً" : "صباحًا";
+  h = h % 12 === 0 ? 12 : h % 12;
+  return `${h}:${min} ${suffix}`;
+}
+/** مواعيد الجروب: الجدول الجديد لو موجود، وإلا الأيام/الساعة القدام. */
+export function groupSchedule(g?: PortalGroup | null): ScheduleSlot[] {
+  if (!g) return [];
+  if (Array.isArray(g.schedule) && g.schedule.length) return g.schedule;
+  if (g.days) return g.days.split(/[-،,/]/).map((d) => d.trim()).filter(Boolean)
+    .map((day) => ({ day, time: g.session_time || "" }));
+  return [];
 }
 export interface Enrollment {
   id: string; student_id: string; group_id: string;
@@ -43,7 +71,12 @@ async function run<T>(p: PromiseLike<{ data: T | null; error: unknown }>): Promi
 
 /* ---------- الطالب ---------- */
 export async function portalSignIn(email: string, password: string) {
-  const { error } = await sb().auth.signInWithPassword({ email: email.trim(), password });
+  // نقفل أي جلسة قديمة (مثلًا جلسة الأدمن في نفس المتصفح) قبل دخول الطالب،
+  // وننضف الإيميل من المسافات والحروف الكبيرة عشان ما يترفضش على الفاضي.
+  await sb().auth.signOut().catch(() => undefined);
+  const { error } = await sb().auth.signInWithPassword({
+    email: email.trim().toLowerCase(), password,
+  });
   if (error) throw error;
   await sb().rpc("claim_profile");
 }
@@ -55,11 +88,23 @@ export async function hasPortalSession(): Promise<boolean> {
 }
 export async function fetchMyProfile(): Promise<Profile | null> {
   await sb().rpc("claim_profile");
-  const rows = await run<Profile[]>(sb().from("profiles").select("*").limit(1));
-  return rows[0] ?? null;
+  const { data: userData } = await sb().auth.getUser();
+  const user = userData.user;
+  if (!user) return null;
+  const byId = await run<Profile[]>(
+    sb().from("profiles").select("*").eq("user_id", user.id).limit(1));
+  if (byId[0]) return byId[0];
+  if (user.email) {
+    const byEmail = await run<Profile[]>(
+      sb().from("profiles").select("*").eq("email", user.email.toLowerCase()).limit(1));
+    return byEmail[0] ?? null;
+  }
+  return null;
 }
 export const fetchMyEnrollments = () =>
   run<Enrollment[]>(sb().from("enrollments").select("*, portal_groups(*)").order("created_at"));
+export const fetchMyPayments = () =>
+  run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
 export const fetchMyAttendance = () =>
   run<AttendanceRow[]>(sb().from("attendance").select("*").order("session_date", { ascending: false }));
 export async function sendPortalMessage(studentId: string, body: string) {
@@ -78,6 +123,8 @@ export const fetchAllEnrollments = () =>
 export const fetchAllAttendance = () =>
   run<AttendanceRow[]>(sb().from("attendance").select("*")
     .order("session_date", { ascending: false }).limit(200));
+export const fetchAllPayments = () =>
+  run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
 export const fetchMessages = () =>
   run<PortalMessage[]>(sb().from("portal_messages")
     .select("*, profiles(name,email)").order("created_at", { ascending: false }));
@@ -154,8 +201,9 @@ export async function createEnrollment(input: {
   student_id: string; group_id: string; payment_status: "full" | "partial";
   amount_paid: number; amount_total: number; show_payment: boolean;
 }) {
-  const { error } = await sb().from("enrollments").insert(input);
-  if (error) throw error;
+  const rows = await run<{ id: string }[]>(
+    sb().from("enrollments").insert(input).select("id"));
+  return rows[0]?.id ?? "";
 }
 export async function updateEnrollment(id: string, patch: Partial<Enrollment>) {
   const { error } = await sb().from("enrollments").update(patch).eq("id", id);
@@ -178,5 +226,29 @@ export async function deleteAttendance(id: string) {
 }
 export async function markMessageRead(id: string) {
   const { error } = await sb().from("portal_messages").update({ is_read: true }).eq("id", id);
+  if (error) throw error;
+}
+
+/* ---------- الدفع الشهري ---------- */
+export async function savePayment(input: {
+  enrollment_id: string; student_id: string; month: string;
+  amount_due: number; amount_paid: number;
+  status: "full" | "partial" | "unpaid"; note?: string;
+}) {
+  const { error } = await sb().from("payments")
+    .upsert({ note: "", ...input }, { onConflict: "enrollment_id,month" });
+  if (error) throw error;
+}
+export async function deletePayment(id: string) {
+  const { error } = await sb().from("payments").delete().eq("id", id);
+  if (error) throw error;
+}
+/* ---------- حضور جروب كامل مرة واحدة ---------- */
+export async function markAttendanceBulk(rows: {
+  enrollment_id: string; student_id: string; session_date: string; present: boolean;
+}[]) {
+  if (!rows.length) return;
+  const { error } = await sb().from("attendance")
+    .upsert(rows, { onConflict: "enrollment_id,session_date" });
   if (error) throw error;
 }

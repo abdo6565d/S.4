@@ -10,8 +10,9 @@ import { asset } from "@/lib/asset";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
-  fetchMyEnrollments, fetchMyAttendance, sendPortalMessage,
-  type Profile, type Enrollment, type AttendanceRow,
+  fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
+  currentMonth, formatTime, groupSchedule,
+  type Profile, type Enrollment, type AttendanceRow, type Payment,
 } from "@/lib/supabase/portal";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
@@ -23,6 +24,7 @@ export default function PortalPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -39,8 +41,11 @@ export default function PortalPage() {
       }
       setProfile(p);
       if (p.role === "student") {
-        const [enr, att] = await Promise.all([fetchMyEnrollments(), fetchMyAttendance()]);
-        setEnrollments(enr); setAttendance(att);
+        const [enr, att, pay] = await Promise.all([
+          fetchMyEnrollments(), fetchMyAttendance(),
+          fetchMyPayments().catch(() => [] as Payment[]),
+        ]);
+        setEnrollments(enr); setAttendance(att); setPayments(pay);
       }
       setState("idle");
     } catch {
@@ -58,9 +63,12 @@ export default function PortalPage() {
   async function login() {
     setState("loading"); setError("");
     try { await portalSignIn(email, password); await load(); }
-    catch {
+    catch (e) {
       setState("error");
-      setError("الإيميل أو الباسورد غلط. راجع البيانات اللي الإدارة بعتتهالك.");
+      const msg = e instanceof Error ? e.message.toLowerCase() : "";
+      setError(msg.includes("not confirmed")
+        ? "حسابك لسه مش متفعل. كلم الإدارة تفعلهولك."
+        : "الإيميل أو الباسورد غلط. راجع البيانات اللي الإدارة بعتتهالك، واتأكد إن ما فيش مسافات زيادة.");
     }
   }
 
@@ -128,22 +136,36 @@ export default function PortalPage() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {enrollments.map((e) => {
               const g = e.portal_groups;
-              const remaining = Math.max(0, Number(e.amount_total) - Number(e.amount_paid));
+              const schedule = groupSchedule(g);
+              const monthPay = payments.find(
+                (p) => p.enrollment_id === e.id && p.month === currentMonth());
+              const remaining = monthPay
+                ? Math.max(0, Number(monthPay.amount_due) - Number(monthPay.amount_paid))
+                : Math.max(0, Number(e.amount_total) - Number(e.amount_paid));
+              const monthLabel = new Date().toLocaleDateString("ar-EG", { month: "long" });
               return (
                 <div key={e.id} className={cardCls}>
                   <p className="text-xl font-extrabold text-navy-900">{g?.course || "كورس"}</p>
                   <p className="mt-1 font-bold text-brand-600">{g?.level}</p>
                   <dl className="mt-4 space-y-2 font-medium text-navy-800">
                     <div className="flex justify-between"><dt className="text-navy-700/70">الجروب</dt><dd className="font-bold">{g?.name}</dd></div>
-                    <div className="flex justify-between"><dt className="text-navy-700/70">الأيام</dt><dd className="font-bold">{g?.days}</dd></div>
-                    <div className="flex justify-between"><dt className="text-navy-700/70">الساعة</dt><dd className="font-bold">{g?.session_time}</dd></div>
+                    {schedule.map((slot, i) => (
+                      <div key={i} className="flex justify-between">
+                        <dt className="text-navy-700/70">{slot.day}</dt>
+                        <dd className="font-bold">{formatTime(slot.time)}</dd>
+                      </div>
+                    ))}
                     {profile.show_payment && e.show_payment && (
                       <div className="flex justify-between">
-                        <dt className="text-navy-700/70">الدفع</dt>
-                        <dd className={`font-extrabold ${e.payment_status === "full" ? "text-emerald-600" : "text-amber-600"}`}>
-                          {e.payment_status === "full"
-                            ? "مدفوع بالكامل ✅"
-                            : `جزئي — المتبقي ${remaining.toLocaleString("ar-EG")} ج.م`}
+                        <dt className="text-navy-700/70">دفع شهر {monthLabel}</dt>
+                        <dd className={`font-extrabold ${(monthPay?.status ?? e.payment_status) === "full" ? "text-emerald-600" : "text-amber-600"}`}>
+                          {!monthPay
+                            ? "لسه ما اتسجلش دفع الشهر ده"
+                            : monthPay.status === "full"
+                              ? "مدفوع بالكامل ✅"
+                              : monthPay.status === "partial"
+                                ? `جزئي — المتبقي ${remaining.toLocaleString("ar-EG")} ج.م`
+                                : "لسه ما اتدفعش"}
                         </dd>
                       </div>
                     )}

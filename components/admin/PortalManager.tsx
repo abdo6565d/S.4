@@ -1,23 +1,30 @@
 "use client";
 /**
- * إدارة بورتال الطلاب من الأدمن: طلاب، جروبات، اشتراكات ودفع،
- * حضور وغياب، ورسائل الطلاب. حساب دخول الطالب بيتنشأ من هنا مباشرة
- * (إيميل + باسورد) عن طريق Edge Function على Supabase، من غير ما
- * تفتح داشبورد Supabase كل مرة (شوف PORTAL-README-AR.md).
+ * إدارة بورتال الطلاب من الأدمن: جروبات بمواعيد كل يوم بساعته،
+ * رابط جلسة لكل جروب، طلاب، دفع شهري، حضور جروب كامل، ورسائل.
+ * الكورسات والليفلز من بيانات الموقع نفسها (data/courses).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchGroups, fetchAllEnrollments, fetchAllAttendance, fetchMessages,
-  createStudentAccount, updateStudentVisibility, deleteStudent,
+  fetchAllPayments, createStudentAccount, updateStudentVisibility, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
-  markAttendance, deleteAttendance, markMessageRead,
-  type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
+  savePayment, deletePayment, markAttendanceBulk, deleteAttendance, markMessageRead,
+  WEEK_DAYS, currentMonth, formatTime, groupSchedule,
+  type Profile, type PortalGroup, type Enrollment, type AttendanceRow,
+  type PortalMessage, type Payment, type ScheduleSlot,
 } from "@/lib/supabase/portal";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-3.5 py-2.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
 const btnCls = "rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50";
 const ghostCls = "rounded-full bg-white px-4 py-2 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
+const chip = (tone: string) => `ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${tone}`;
+const payChip = (st: string, paid?: number, due?: number) =>
+  st === "full" ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>كامل ✅</span>
+  : st === "partial" ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>جزئي {Number(paid)}/{Number(due)}</span>
+  : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما دفعش</span>;
 
 export default function PortalManager() {
   const [students, setStudents] = useState<Profile[]>([]);
@@ -25,6 +32,7 @@ export default function PortalManager() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -34,19 +42,27 @@ export default function PortalManager() {
     amount_paid: "", amount_total: "1400", show_payment: true,
   });
   const [creatingStudent, setCreatingStudent] = useState(false);
-  const [groupForm, setGroupForm] = useState({ id: "", name: "", course: "", level: "", days: "", session_time: "", session_link: "" });
+  const [groupForm, setGroupForm] = useState({
+    id: "", name: "", course: COURSES[0].title, level: `Level 1 — ${COURSES[0].levels[0].title}`,
+    schedule: [{ day: "السبت", time: "17:00" }] as ScheduleSlot[], session_link: "",
+  });
+  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
-  const [attForm, setAttForm] = useState({ enrollment_id: "", session_date: new Date().toISOString().slice(0, 10), present: true });
+  const [payForm, setPayForm] = useState({ enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "" });
+  const [attGroup, setAttGroup] = useState("");
+  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attMarks, setAttMarks] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     try {
-      const [s, g, e, a, m] = await Promise.all([
-        fetchStudents(), fetchGroups(), fetchAllEnrollments(), fetchAllAttendance(), fetchMessages(),
+      const [s, g, e, a, m, p] = await Promise.all([
+        fetchStudents(), fetchGroups(), fetchAllEnrollments(),
+        fetchAllAttendance(), fetchMessages(), fetchAllPayments(),
       ]);
-      setStudents(s); setGroups(g); setEnrollments(e); setAttendance(a); setMessages(m);
-      setError("");
+      setStudents(s); setGroups(g); setEnrollments(e);
+      setAttendance(a); setMessages(m); setPayments(p); setError("");
     } catch {
-      setError("مش قادر أجيب بيانات البورتال. اتأكد إنك شغلت ملف supabase/portal-schema.sql في SQL Editor.");
+      setError("مش قادر أجيب بيانات البورتال. اتأكد إنك شغلت ملف supabase/portal-update-1.sql في SQL Editor.");
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -58,62 +74,160 @@ export default function PortalManager() {
       setError(e instanceof Error && e.message.includes("duplicate")
         ? "البيانات دي موجودة أصلًا (إيميل أو اشتراك مكرر)."
         : e instanceof Error && /[\u0600-\u06FF]/.test(e.message)
-          ? e.message
-          : "حصلت مشكلة، جرب تاني.");
+          ? e.message : "حصلت مشكلة، جرب تاني.");
     }
   }
 
   const studentName = (id: string) => students.find((s) => s.id === id)?.name || "طالب";
   const unread = messages.filter((m) => !m.is_read).length;
+  const month = currentMonth();
+  const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+  const paymentOf = useCallback((enrollmentId: string, m: string) =>
+    payments.find((p) => p.enrollment_id === enrollmentId && p.month === m), [payments]);
+  const missingThisMonth = enrollments.filter((e) => !paymentOf(e.id, month));
+  const courseLevels = COURSES.find((c) => c.title === groupForm.course)?.levels ?? [];
+
+  const attEnrollments = useMemo(
+    () => enrollments.filter((e) => e.group_id === attGroup), [enrollments, attGroup]);
+  useEffect(() => {
+    const marks: Record<string, boolean> = {};
+    for (const e of attEnrollments) {
+      const existing = attendance.find(
+        (a) => a.enrollment_id === e.id && a.session_date === attDate);
+      marks[e.id] = existing ? existing.present : true;
+    }
+    setAttMarks(marks);
+  }, [attGroup, attDate, attendance, attEnrollments]);
+
+  function resetGroupForm() {
+    setGroupForm({
+      id: "", name: "", course: COURSES[0].title,
+      level: `Level 1 — ${COURSES[0].levels[0].title}`,
+      schedule: [{ day: "السبت", time: "17:00" }], session_link: "",
+    });
+  }
+  function editGroup(g: PortalGroup) {
+    const course = COURSES.some((c) => c.title === g.course) ? g.course : COURSES[0].title;
+    const levels = COURSES.find((c) => c.title === course)!.levels;
+    const level = levels.some((l, i) => `Level ${i + 1} — ${l.title}` === g.level)
+      ? g.level : `Level 1 — ${levels[0].title}`;
+    const schedule = groupSchedule(g).map((s) => ({
+      day: WEEK_DAYS.includes(s.day) ? s.day : "السبت",
+      time: /^\d{1,2}:\d{2}$/.test(s.time) ? s.time.padStart(5, "0") : "17:00",
+    }));
+    setGroupForm({
+      id: g.id, name: g.name, course, level,
+      schedule: schedule.length ? schedule : [{ day: "السبت", time: "17:00" }],
+      session_link: g.session_link,
+    });
+  }
 
   return (
     <div className="mt-6 space-y-6">
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
+      {missingThisMonth.length > 0 && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+          🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
+          {missingThisMonth.map((e) => `${e.profiles?.name || studentName(e.student_id)} (${e.portal_groups?.name})`).join("، ")}.
+          سجل دفعهم من قسم الدفع الشهري تحت.
+        </p>
+      )}
 
       {/* ---------- الجروبات ---------- */}
       <section className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">👥 الجروبات</h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <input className={inputCls} placeholder="اسم الجروب (مثال: روبوتكس السبت)" value={groupForm.name}
+          <input className={inputCls} placeholder="اسم الجروب (مثال: RoboTeam1)" value={groupForm.name}
             onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} />
-          <input className={inputCls} placeholder="الكورس" value={groupForm.course}
-            onChange={(e) => setGroupForm({ ...groupForm, course: e.target.value })} />
-          <input className={inputCls} placeholder="الليفل" value={groupForm.level}
-            onChange={(e) => setGroupForm({ ...groupForm, level: e.target.value })} />
-          <input className={inputCls} placeholder="الأيام (مثال: السبت والأربعاء)" value={groupForm.days}
-            onChange={(e) => setGroupForm({ ...groupForm, days: e.target.value })} />
-          <input className={inputCls} placeholder="الساعة (مثال: 5:00 مساءً)" value={groupForm.session_time}
-            onChange={(e) => setGroupForm({ ...groupForm, session_time: e.target.value })} />
-          <input className={`${inputCls} text-left`} dir="ltr" placeholder="رابط الجلسة" value={groupForm.session_link}
-            onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
+          <select className={inputCls} value={groupForm.course}
+            onChange={(e) => {
+              const c = COURSES.find((x) => x.title === e.target.value)!;
+              setGroupForm({ ...groupForm, course: c.title, level: `Level 1 — ${c.levels[0].title}` });
+            }}>
+            {COURSES.map((c) => <option key={c.slug} value={c.title}>{c.title}</option>)}
+          </select>
+          <select className={inputCls} value={groupForm.level}
+            onChange={(e) => setGroupForm({ ...groupForm, level: e.target.value })}>
+            {courseLevels.map((l, i) => {
+              const v = `Level ${i + 1} — ${l.title}`;
+              return <option key={v} value={v}>{v}</option>;
+            })}
+          </select>
         </div>
+        <p className="mt-4 font-extrabold text-navy-900">📅 مواعيد الجروب — كل يوم بساعته</p>
+        <div className="mt-2 space-y-2">
+          {groupForm.schedule.map((slot, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <select className={`${inputCls} !w-40`} value={slot.day}
+                onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, day: e.target.value } : s) })}>
+                {WEEK_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+              <input type="time" className={`${inputCls} !w-40`} value={slot.time}
+                onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, time: e.target.value } : s) })} />
+              <span className="font-bold text-navy-700/80">{slot.day} {formatTime(slot.time)}</span>
+              {groupForm.schedule.length > 1 && (
+                <button className={`${ghostCls} text-red-600`}
+                  onClick={() => setGroupForm({ ...groupForm, schedule: groupForm.schedule.filter((_, j) => j !== i) })}>
+                  شيل اليوم
+                </button>
+              )}
+            </div>
+          ))}
+          <button className={ghostCls}
+            onClick={() => setGroupForm({ ...groupForm, schedule: [...groupForm.schedule, { day: "الأربعاء", time: "17:00" }] })}>
+            ➕ ضيف يوم تاني
+          </button>
+        </div>
+        <input className={`${inputCls} mt-4 text-left`} dir="ltr" placeholder="رابط الجلسة (اختياري دلوقتي — تقدر تحطه بعدين من كارت الجروب)"
+          value={groupForm.session_link}
+          onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
         <div className="mt-4 flex gap-2">
           <button className={btnCls} disabled={!groupForm.name.trim()}
             onClick={() => void act(async () => {
-              await saveGroup({ ...groupForm, id: groupForm.id || undefined });
-              setGroupForm({ id: "", name: "", course: "", level: "", days: "", session_time: "", session_link: "" });
+              await saveGroup({
+                id: groupForm.id || undefined, name: groupForm.name,
+                course: groupForm.course, level: groupForm.level,
+                schedule: groupForm.schedule,
+                days: groupForm.schedule.map((s) => s.day).join(" و"),
+                session_time: groupForm.schedule[0] ? formatTime(groupForm.schedule[0].time) : "",
+                session_link: groupForm.session_link.trim(),
+              });
+              resetGroupForm();
             }, "اتحفظ الجروب ✅")}>
             {groupForm.id ? "احفظ التعديل" : "ضيف جروب"}
           </button>
-          {groupForm.id && (
-            <button className={ghostCls}
-              onClick={() => setGroupForm({ id: "", name: "", course: "", level: "", days: "", session_time: "", session_link: "" })}>
-              إلغاء
-            </button>
-          )}
+          {groupForm.id && <button className={ghostCls} onClick={resetGroupForm}>إلغاء</button>}
         </div>
-        <ul className="mt-4 divide-y divide-navy-100/70">
+        <ul className="mt-4 space-y-3">
           {groups.map((g) => (
-            <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="font-bold text-navy-900">
-                {g.name} <span className="font-medium text-navy-700/70">— {g.course} · {g.level} · {g.days} · {g.session_time}</span>
-                {g.session_link && <span className="ms-2 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-emerald-700 ring-1 ring-emerald-200">رابط الجلسة جاهز 🎟️</span>}
-              </span>
-              <span className="flex gap-2">
-                <button className={ghostCls} onClick={() => setGroupForm({ ...g })}>تعديل</button>
-                <button className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteGroup(g.id), "اتمسح الجروب")}>مسح</button>
-              </span>
+            <li key={g.id} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-navy-900">
+                  {g.name} <span className="font-medium text-navy-700/70">— {g.course} · {g.level}</span>
+                </span>
+                <span className="flex gap-2">
+                  <button className={ghostCls} onClick={() => editGroup(g)}>تعديل</button>
+                  <button className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteGroup(g.id), "اتمسح الجروب")}>مسح</button>
+                </span>
+              </div>
+              <p className="mt-1.5 font-medium text-navy-800">
+                📅 {groupSchedule(g).map((s) => `${s.day} ${formatTime(s.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="font-extrabold text-navy-900">🎟️ رابط جلسة الجروب:</span>
+                <input dir="ltr" className={`${inputCls} !w-auto min-w-64 flex-1 text-left`}
+                  placeholder="الصق رابط الجلسة هنا وهيظهر لكل طلاب الجروب"
+                  value={linkDrafts[g.id] ?? g.session_link}
+                  onChange={(e) => setLinkDrafts({ ...linkDrafts, [g.id]: e.target.value })} />
+                <button className={btnCls}
+                  onClick={() => void act(async () => {
+                    await saveGroup({ id: g.id, name: g.name, session_link: (linkDrafts[g.id] ?? g.session_link).trim() });
+                  }, "اتحفظ رابط الجلسة، وهيظهر لكل طلاب الجروب 🎟️")}>
+                  احفظ الرابط
+                </button>
+                {g.session_link && <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>الرابط ظاهر للطلاب ✅</span>}
+              </div>
             </li>
           ))}
         </ul>
@@ -123,7 +237,7 @@ export default function PortalManager() {
       <section className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">🎓 الطلاب ({students.length})</h2>
         <p className="mt-1 font-medium text-navy-700/85">
-          فورم واحد يعمل كل حاجة: حساب دخول الطالب بالإيميل والباسورد، وبياناته، واشتراكه في الجروب وحالة الدفع.
+          فورم واحد يعمل كل حاجة: حساب دخول الطالب بالإيميل والباسورد، وبياناته، واشتراكه في الجروب ودفع الشهر الحالي.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input className={inputCls} placeholder="اسم الطالب" value={studentForm.name}
@@ -146,9 +260,9 @@ export default function PortalManager() {
             <option value="partial">دفع جزئي</option>
             <option value="full">دفع كامل</option>
           </select>
-          <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={studentForm.amount_paid}
+          <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={studentForm.amount_paid}
             onChange={(e) => setStudentForm({ ...studentForm, amount_paid: e.target.value })} />
-          <input className={inputCls} type="number" placeholder="الإجمالي (ج.م)" value={studentForm.amount_total}
+          <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={studentForm.amount_total}
             onChange={(e) => setStudentForm({ ...studentForm, amount_total: e.target.value })} />
           <label className="flex items-center gap-2 font-bold text-navy-800">
             <input type="checkbox" checked={studentForm.show_payment}
@@ -169,6 +283,24 @@ export default function PortalManager() {
                 amount_total: Number(studentForm.amount_total) || 0,
                 show_payment: studentForm.show_payment,
               });
+              // دفع الشهر الحالي يتسجل على طول لو اخترت جروب.
+              if (studentForm.group_id) {
+                const [freshStudents, freshEnrollments] = await Promise.all([
+                  fetchStudents(), fetchAllEnrollments(),
+                ]);
+                const stu = freshStudents.find(
+                  (s) => s.email === studentForm.email.trim().toLowerCase());
+                const enr = freshEnrollments.find(
+                  (e) => e.student_id === stu?.id && e.group_id === studentForm.group_id);
+                if (stu && enr) {
+                  await savePayment({
+                    enrollment_id: enr.id, student_id: stu.id, month,
+                    amount_due: Number(studentForm.amount_total) || 0,
+                    amount_paid: Number(studentForm.amount_paid) || 0,
+                    status: studentForm.payment_status,
+                  });
+                }
+              }
               setNotice(msg); setError("");
               setStudentForm({
                 name: "", email: "", password: "", parent_name: "", parent_phone: "",
@@ -187,7 +319,7 @@ export default function PortalManager() {
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <span className="font-bold text-navy-900">
                 {s.name} <span dir="ltr" className="font-medium text-navy-700/70">{s.email}</span>
-                {!s.user_id && <span className="ms-2 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-extrabold text-amber-700 ring-1 ring-amber-200">لسه ما دخلش أول مرة</span>}
+                {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
               </span>
               <span className="flex flex-wrap items-center gap-3 font-bold text-navy-800">
                 <label className="flex items-center gap-1.5">
@@ -207,9 +339,12 @@ export default function PortalManager() {
         </ul>
       </section>
 
-      {/* ---------- الاشتراكات والدفع ---------- */}
+      {/* ---------- الاشتراكات والدفع الشهري ---------- */}
       <section className={cardCls}>
-        <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع</h2>
+        <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع الشهري</h2>
+        <p className="mt-1 font-medium text-navy-700/85">
+          كل شهر له دفع لوحده. أول ما شهر جديد يبدأ هتلاقي تنبيه فوق بأسماء اللي لسه ما اتسجلش دفعهم.
+        </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <select className={inputCls} value={enrollForm.student_id}
             onChange={(e) => setEnrollForm({ ...enrollForm, student_id: e.target.value })}>
@@ -226,9 +361,9 @@ export default function PortalManager() {
             <option value="partial">دفع جزئي</option>
             <option value="full">دفع كامل</option>
           </select>
-          <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={enrollForm.amount_paid}
+          <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={enrollForm.amount_paid}
             onChange={(e) => setEnrollForm({ ...enrollForm, amount_paid: e.target.value })} />
-          <input className={inputCls} type="number" placeholder="الإجمالي (ج.م)" value={enrollForm.amount_total}
+          <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={enrollForm.amount_total}
             onChange={(e) => setEnrollForm({ ...enrollForm, amount_total: e.target.value })} />
           <label className="flex items-center gap-2 font-bold text-navy-800">
             <input type="checkbox" checked={enrollForm.show_payment}
@@ -238,52 +373,39 @@ export default function PortalManager() {
         </div>
         <button className={`${btnCls} mt-4`} disabled={!enrollForm.student_id || !enrollForm.group_id}
           onClick={() => void act(async () => {
-            await createEnrollment({
+            const enrollmentId = await createEnrollment({
               student_id: enrollForm.student_id, group_id: enrollForm.group_id,
               payment_status: enrollForm.payment_status,
               amount_paid: Number(enrollForm.amount_paid) || 0,
               amount_total: Number(enrollForm.amount_total) || 0,
               show_payment: enrollForm.show_payment,
             });
-          }, "اتسجل الاشتراك ✅")}>
+            if (enrollmentId) {
+              await savePayment({
+                enrollment_id: enrollmentId, student_id: enrollForm.student_id, month,
+                amount_due: Number(enrollForm.amount_total) || 0,
+                amount_paid: Number(enrollForm.amount_paid) || 0,
+                status: enrollForm.payment_status,
+              });
+            }
+          }, "اتسجل الاشتراك ودفع الشهر ✅")}>
           سجل الاشتراك
         </button>
-        <ul className="mt-4 divide-y divide-navy-100/70">
-          {enrollments.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="font-bold text-navy-900">
-                {e.profiles?.name || studentName(e.student_id)}
-                <span className="font-medium text-navy-700/70"> — {e.portal_groups?.name} · {e.portal_groups?.course}</span>
-                <span className={`ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${e.payment_status === "full" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-amber-200"}`}>
-                  {e.payment_status === "full" ? "كامل ✅" : `جزئي ${Number(e.amount_paid)}/${Number(e.amount_total)}`}
-                </span>
-              </span>
-              <span className="flex flex-wrap gap-2">
-                <button className={ghostCls}
-                  onClick={() => void act(() => updateEnrollment(e.id, {
-                    payment_status: e.payment_status === "full" ? "partial" : "full",
-                    amount_paid: e.payment_status === "full" ? e.amount_paid : e.amount_total,
-                  }), "اتحدثت حالة الدفع")}>
-                  {e.payment_status === "full" ? "رجعها جزئي" : "علمها كامل"}
-                </button>
-                <button className={ghostCls}
-                  onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
-                  {e.show_payment ? "اخفي الدفع" : "اظهر الدفع"}
-                </button>
-                <button className={`${ghostCls} text-red-600`}
-                  onClick={() => void act(() => deleteEnrollment(e.id), "اتمسح الاشتراك")}>مسح</button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
 
-      {/* ---------- الحضور ---------- */}
-      <section className={cardCls}>
-        <h2 className="text-xl font-extrabold text-navy-900">✅ الحضور والغياب</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <select className={inputCls} value={attForm.enrollment_id}
-            onChange={(e) => setAttForm({ ...attForm, enrollment_id: e.target.value })}>
+        <h3 className="mt-8 text-lg font-extrabold text-navy-900">💰 تسجيل / تعديل دفع شهر</h3>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <select className={inputCls} value={payForm.enrollment_id}
+            onChange={(e) => {
+              const enr = enrollments.find((x) => x.id === e.target.value);
+              const existing = e.target.value ? paymentOf(e.target.value, payForm.month) : undefined;
+              setPayForm({
+                ...payForm, enrollment_id: e.target.value,
+                amount_due: String(existing?.amount_due ?? enr?.amount_total ?? 1400),
+                amount_paid: String(existing?.amount_paid ?? ""),
+                status: existing?.status ?? "partial",
+                note: existing?.note ?? "",
+              });
+            }}>
             <option value="">اختار الطالب والجروب</option>
             {enrollments.map((e) => (
               <option key={e.id} value={e.id}>
@@ -291,31 +413,145 @@ export default function PortalManager() {
               </option>
             ))}
           </select>
-          <input className={inputCls} type="date" value={attForm.session_date}
-            onChange={(e) => setAttForm({ ...attForm, session_date: e.target.value })} />
-          <select className={inputCls} value={attForm.present ? "1" : "0"}
-            onChange={(e) => setAttForm({ ...attForm, present: e.target.value === "1" })}>
-            <option value="1">حاضر ✅</option>
-            <option value="0">غايب ❌</option>
-          </select>
-          <button className={btnCls} disabled={!attForm.enrollment_id || !attForm.session_date}
-            onClick={() => void act(async () => {
-              const enr = enrollments.find((e) => e.id === attForm.enrollment_id);
-              if (!enr) throw new Error("no-enrollment");
-              await markAttendance({
-                enrollment_id: enr.id, student_id: enr.student_id,
-                session_date: attForm.session_date, present: attForm.present,
+          <input className={inputCls} type="month" value={payForm.month}
+            onChange={(e) => {
+              const existing = payForm.enrollment_id ? paymentOf(payForm.enrollment_id, e.target.value) : undefined;
+              setPayForm({
+                ...payForm, month: e.target.value,
+                amount_due: String(existing?.amount_due ?? payForm.amount_due),
+                amount_paid: String(existing?.amount_paid ?? ""),
+                status: existing?.status ?? "unpaid",
+                note: existing?.note ?? "",
               });
-            }, "اتسجل الحضور ✅")}>
-            سجل
-          </button>
+            }} />
+          <select className={inputCls} value={payForm.status}
+            onChange={(e) => setPayForm({ ...payForm, status: e.target.value as Payment["status"] })}>
+            <option value="full">دفع كامل</option>
+            <option value="partial">دفع جزئي</option>
+            <option value="unpaid">لسه ما دفعش</option>
+          </select>
+          <input className={inputCls} type="number" placeholder="المستحق (ج.م)" value={payForm.amount_due}
+            onChange={(e) => setPayForm({ ...payForm, amount_due: e.target.value })} />
+          <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={payForm.amount_paid}
+            onChange={(e) => setPayForm({ ...payForm, amount_paid: e.target.value })} />
+          <input className={inputCls} placeholder="ملحوظة (اختياري)" value={payForm.note}
+            onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} />
         </div>
-        <ul className="mt-4 divide-y divide-navy-100/70">
-          {attendance.slice(0, 30).map((a) => (
+        <button className={`${btnCls} mt-4`} disabled={!payForm.enrollment_id || !payForm.month}
+          onClick={() => void act(async () => {
+            const enr = enrollments.find((e) => e.id === payForm.enrollment_id);
+            if (!enr) throw new Error("no-enrollment");
+            await savePayment({
+              enrollment_id: enr.id, student_id: enr.student_id, month: payForm.month,
+              amount_due: Number(payForm.amount_due) || 0,
+              amount_paid: Number(payForm.amount_paid) || 0,
+              status: payForm.status, note: payForm.note,
+            });
+          }, "اتحفظ دفع الشهر ✅")}>
+          احفظ دفع الشهر
+        </button>
+
+        <ul className="mt-6 divide-y divide-navy-100/70">
+          {enrollments.map((e) => {
+            const cur = paymentOf(e.id, month);
+            const history = payments.filter((p) => p.enrollment_id === e.id);
+            return (
+              <li key={e.id} className="py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-navy-900">
+                    {e.profiles?.name || studentName(e.student_id)}
+                    <span className="font-medium text-navy-700/70"> — {e.portal_groups?.name} · {e.portal_groups?.course}</span>
+                    <span className="ms-2 font-medium text-navy-700/70">دفع {monthLabel}:</span>
+                    {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
+                      : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    <button className={ghostCls}
+                      onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
+                      {e.show_payment ? "اخفي الدفع عن الطالب" : "اظهر الدفع للطالب"}
+                    </button>
+                    <button className={`${ghostCls} text-red-600`}
+                      onClick={() => void act(() => deleteEnrollment(e.id), "اتمسح الاشتراك")}>مسح الاشتراك</button>
+                  </span>
+                </div>
+                {history.length > 0 && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-medium text-navy-700/85">
+                    {history.map((p) => (
+                      <span key={p.id} className="inline-flex items-center">
+                        <span dir="ltr">{p.month}</span>:{payChip(p.status, p.amount_paid, p.amount_due)}
+                        <button className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
+                          onClick={() => void act(() => deletePayment(p.id), "اتمسح دفع الشهر")}>✕</button>
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* ---------- الحضور: جروب كامل ---------- */}
+      <section className={cardCls}>
+        <h2 className="text-xl font-extrabold text-navy-900">✅ الحضور والغياب</h2>
+        <p className="mt-1 font-medium text-navy-700/85">
+          اختار الجروب والتاريخ، هيظهر كل طلاب الجروب، علم على كل واحد حاضر ولا غايب واحفظهم كلهم مرة واحدة.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <select className={inputCls} value={attGroup} onChange={(e) => setAttGroup(e.target.value)}>
+            <option value="">اختار الجروب</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
+          </select>
+          <input className={inputCls} type="date" value={attDate}
+            onChange={(e) => setAttDate(e.target.value)} />
+        </div>
+        {attGroup && (
+          attEnrollments.length === 0
+            ? <p className="mt-4 font-medium text-navy-700/85">الجروب ده لسه ما فيهوش طلاب.</p>
+            : (
+              <>
+                <ul className="mt-4 divide-y divide-navy-100/70">
+                  {attEnrollments.map((e) => {
+                    const present = attMarks[e.id] ?? true;
+                    return (
+                      <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <span className="font-bold text-navy-900">
+                          {e.profiles?.name || studentName(e.student_id)}
+                        </span>
+                        <span className="flex gap-2">
+                          <button
+                            className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${present ? "bg-emerald-500 text-white ring-emerald-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-emerald-400"}`}
+                            onClick={() => setAttMarks({ ...attMarks, [e.id]: true })}>
+                            حاضر ✅
+                          </button>
+                          <button
+                            className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${!present ? "bg-red-500 text-white ring-red-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-red-400"}`}
+                            onClick={() => setAttMarks({ ...attMarks, [e.id]: false })}>
+                            غايب ❌
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button className={`${btnCls} mt-4`} disabled={!attDate}
+                  onClick={() => void act(async () => {
+                    await markAttendanceBulk(attEnrollments.map((e) => ({
+                      enrollment_id: e.id, student_id: e.student_id,
+                      session_date: attDate, present: attMarks[e.id] ?? true,
+                    })));
+                  }, "اتحفظ حضور الجروب كله ✅")}>
+                  احفظ حضور الجروب كله
+                </button>
+              </>
+            )
+        )}
+        <ul className="mt-6 divide-y divide-navy-100/70">
+          {attendance.slice(0, 20).map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-2 py-2.5">
               <span className="font-bold text-navy-900">
                 {studentName(a.student_id)} <span dir="ltr" className="font-medium text-navy-700/70">{a.session_date}</span>
-                <span className={`ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${a.present ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200"}`}>
+                <span className={chip(a.present ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200")}>
                   {a.present ? "حاضر ✅" : "غايب ❌"}
                 </span>
               </span>
