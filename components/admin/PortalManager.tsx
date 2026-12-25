@@ -24,6 +24,9 @@ const btnCls = "rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white 
 const ghostCls = "rounded-full bg-white px-4 py-2 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
 const smallCls = "rounded-[0.65rem] bg-white px-2.5 py-1 text-sm font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
 const chip = (tone: string) => `ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${tone}`;
+/** قائمة جروبات مرتبة: كل جروب في سطر لوحده تحت اللي قبله، محاذاة ثابتة. */
+const groupListCls = "flex min-w-52 flex-col items-stretch gap-1.5";
+const groupItemCls = "flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1 text-[13px] font-extrabold text-brand-700 ring-1 ring-brand-100";
 const payChip = (st: string, paid?: number, due?: number) =>
   st === "full" ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>كامل ✅</span>
   : st === "partial" ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>جزئي {Number(paid)}/{Number(due)}</span>
@@ -410,11 +413,18 @@ export default function PortalManager(
                       <td className={tdCls}>
                         {myGroups.length === 0
                           ? <span className="font-medium text-navy-700/80">لسه مش متعين على أي جروب — عيّنه من جدول الجروبات</span>
-                          : myGroups.map((g) => (
-                              <span key={g.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
-                                {g.course} — {g.name} ({enrollments.filter((e) => e.group_id === g.id).length} طالب)
-                              </span>
-                            ))}
+                          : (
+                            <span className={groupListCls}>
+                              {myGroups.map((g) => (
+                                <span key={g.id} className={groupItemCls}>
+                                  👥 {g.course} — {g.name}
+                                  <span className="ms-auto text-xs font-bold text-brand-700/70">
+                                    {enrollments.filter((e) => e.group_id === g.id).length} طالب
+                                  </span>
+                                </span>
+                              ))}
+                            </span>
+                          )}
                       </td>
                       <td className={tdCls}><b>{myStudents}</b> طالب</td>
                       <td className={tdCls}><b>{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b> سيشن</td>
@@ -487,7 +497,27 @@ export default function PortalManager(
                         : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>⚠️ من غير مدرس</span>}
                     </td>
                     <td className={tdCls}>
-                      {groupSchedule(g).map((s) => `${s.day} ${formatTime(s.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
+                      {groupSchedule(g).length === 0
+                        ? <span className="font-medium text-navy-700/80">لسه ما فيش مواعيد</span>
+                        : (
+                          <span className="flex min-w-48 flex-col items-stretch gap-1.5">
+                            {groupSchedule(g).map((s, i) => {
+                              const end = s.time ? (() => {
+                                const [hh, mm] = s.time.split(":").map(Number);
+                                const total = hh * 60 + mm + 90; // السيشن 90 دقيقة
+                                return formatTime(`${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`);
+                              })() : "";
+                              return (
+                                <span key={`${s.day}-${i}`} className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-navy-50 px-3 py-1 text-[13px] font-extrabold text-navy-800 ring-1 ring-navy-100">
+                                  🗓️ {s.day}
+                                  <span className="ms-auto text-xs font-bold text-navy-700/75">
+                                    {s.time ? `${formatTime(s.time)} – ${end}` : "من غير ساعة"}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                          </span>
+                        )}
                     </td>
                     <td className={tdCls}>
                       <b>{count}</b>/6
@@ -557,12 +587,16 @@ export default function PortalManager(
                     <td className={tdCls}>
                       {mine.length === 0
                         ? <span className="font-medium text-navy-700/80">لسه مش مشترك في أي جروب</span>
-                        : mine.map((e) => (
-                            <span key={e.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
-                              {e.portal_groups?.course} — {e.portal_groups?.name}
-                            </span>
-                          ))}
-                      <button type="button" className={`${smallCls} ms-2`}
+                        : (
+                          <span className={groupListCls}>
+                            {mine.map((e) => (
+                              <span key={e.id} className={groupItemCls}>
+                                👥 {e.portal_groups?.course} — {e.portal_groups?.name}
+                              </span>
+                            ))}
+                          </span>
+                        )}
+                      <button type="button" className={`${smallCls} mt-2`}
                         onClick={() => {
                           setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
                           setModal("enroll");
@@ -574,16 +608,20 @@ export default function PortalManager(
                     </td>
                     <td className={tdCls}>{mine.length ? `${monthly.toLocaleString("ar-EG")} ج.م` : "—"}</td>
                     <td className={tdCls}>
-                      {mine.length === 0 ? "—" : mine.map((e) => {
-                        const cur = paymentOf(e.id, month);
-                        return (
-                          <span key={e.id} className="flex flex-wrap items-center">
-                            <span className="text-sm font-medium text-navy-700/75">{e.portal_groups?.name}:</span>
-                            {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
-                              : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
-                          </span>
-                        );
-                      })}
+                      {mine.length === 0 ? "—" : (
+                        <span className="flex min-w-44 flex-col items-stretch gap-1.5">
+                          {mine.map((e) => {
+                            const cur = paymentOf(e.id, month);
+                            return (
+                              <span key={e.id} className="flex items-center whitespace-nowrap">
+                                <span className="text-sm font-medium text-navy-700/75">{e.portal_groups?.name}:</span>
+                                {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
+                                  : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      )}
                     </td>
                     <td className={`${tdCls} whitespace-nowrap`}>
                       <label className="flex items-center gap-1.5 font-bold">
