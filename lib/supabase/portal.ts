@@ -90,6 +90,48 @@ export async function createStudentProfile(input: {
   });
   if (error) throw error;
 }
+
+/**
+ * إنشاء حساب طالب كامل من الأدمن (إيميل + باسورد + بروفايل + اشتراك اختياري)
+ * عن طريق Edge Function اسمها create-student على Supabase، لأن إنشاء
+ * الحسابات محتاج مفتاح service_role اللي ممنوع يبقى في الموقع.
+ * الدالة بتتحقق إن اللي بيندهها أدمن وبتنشئ الحساب مؤكدًا على طول.
+ * خطوات نشرها مرة واحدة في supabase/PORTAL-README-AR.md.
+ */
+export async function createStudentAccount(input: {
+  email: string; password: string; name: string;
+  parent_name: string; parent_phone: string;
+  group_id: string; payment_status: "full" | "partial";
+  amount_paid: number; amount_total: number; show_payment: boolean;
+}): Promise<string> {
+  const { data, error } = await sb().functions.invoke("create-student", {
+    body: { ...input, email: input.email.trim().toLowerCase() },
+  });
+  if (error) {
+    // رسالة عربية من الدالة نفسها لو وصلت، أو تلميح إعداد لو مش منشورة.
+    let serverMessage = "";
+    let status = 0;
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx) {
+        status = ctx.status;
+        const payload = await ctx.clone().json().catch(() => null) as { message?: string } | null;
+        serverMessage = payload?.message ?? "";
+      }
+    } catch { /* هنستخدم الرسالة العامة تحت */ }
+    if (serverMessage) throw new Error(serverMessage);
+    if (status === 404) {
+      throw new Error(
+        "دالة إنشاء الحسابات لسه مش منشورة على Supabase. انشرها مرة واحدة بس: " +
+        "Supabase ثم Edge Functions ثم Deploy a new function، وسميها create-student " +
+        "والصق كود ملف supabase/functions/create-student/index.ts. الخطوات بالتفصيل في PORTAL-README-AR.md.",
+      );
+    }
+    throw new Error("ما قدرتش أوصل لدالة إنشاء الحسابات، اتأكد إنها منشورة باسم create-student وجرب تاني.");
+  }
+  return (data as { message?: string } | null)?.message
+    ?? "اتعمل حساب الطالب ✅ ابعت له رابط البورتال والإيميل والباسورد.";
+}
 export async function updateStudentVisibility(id: string, patch: Partial<Profile>) {
   const { error } = await sb().from("profiles").update(patch).eq("id", id);
   if (error) throw error;

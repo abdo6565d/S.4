@@ -1,13 +1,14 @@
 "use client";
 /**
  * إدارة بورتال الطلاب من الأدمن: طلاب، جروبات، اشتراكات ودفع،
- * حضور وغياب، ورسائل الطلاب. حساب دخول الطالب نفسه بيتنشأ في
- * Supabase > Authentication > Users بنفس الإيميل (شوف PORTAL-README-AR.md).
+ * حضور وغياب، ورسائل الطلاب. حساب دخول الطالب بيتنشأ من هنا مباشرة
+ * (إيميل + باسورد) عن طريق Edge Function على Supabase، من غير ما
+ * تفتح داشبورد Supabase كل مرة (شوف PORTAL-README-AR.md).
  */
 import { useCallback, useEffect, useState } from "react";
 import {
   fetchStudents, fetchGroups, fetchAllEnrollments, fetchAllAttendance, fetchMessages,
-  createStudentProfile, updateStudentVisibility, deleteStudent,
+  createStudentAccount, updateStudentVisibility, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   markAttendance, deleteAttendance, markMessageRead,
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
@@ -27,7 +28,12 @@ export default function PortalManager() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [studentForm, setStudentForm] = useState({ name: "", email: "", parent_name: "", parent_phone: "" });
+  const [studentForm, setStudentForm] = useState({
+    name: "", email: "", password: "", parent_name: "", parent_phone: "",
+    group_id: "", payment_status: "partial" as "full" | "partial",
+    amount_paid: "", amount_total: "1400", show_payment: true,
+  });
+  const [creatingStudent, setCreatingStudent] = useState(false);
   const [groupForm, setGroupForm] = useState({ id: "", name: "", course: "", level: "", days: "", session_time: "", session_link: "" });
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
   const [attForm, setAttForm] = useState({ enrollment_id: "", session_date: new Date().toISOString().slice(0, 10), present: true });
@@ -51,7 +57,9 @@ export default function PortalManager() {
       setNotice("");
       setError(e instanceof Error && e.message.includes("duplicate")
         ? "البيانات دي موجودة أصلًا (إيميل أو اشتراك مكرر)."
-        : "حصلت مشكلة، جرب تاني.");
+        : e instanceof Error && /[\u0600-\u06FF]/.test(e.message)
+          ? e.message
+          : "حصلت مشكلة، جرب تاني.");
     }
   }
 
@@ -115,24 +123,64 @@ export default function PortalManager() {
       <section className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">🎓 الطلاب ({students.length})</h2>
         <p className="mt-1 font-medium text-navy-700/85">
-          اعمل حساب الدخول الأول من Supabase ثم Authentication ثم Users بنفس الإيميل، وبعدين ضيف الطالب هنا.
+          فورم واحد يعمل كل حاجة: حساب دخول الطالب بالإيميل والباسورد، وبياناته، واشتراكه في الجروب وحالة الدفع.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input className={inputCls} placeholder="اسم الطالب" value={studentForm.name}
             onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })} />
           <input className={`${inputCls} text-left`} dir="ltr" placeholder="إيميل الدخول" value={studentForm.email}
             onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })} />
+          <input className={`${inputCls} text-left`} dir="ltr" type="text" placeholder="باسورد الدخول (6 حروف على الأقل)" value={studentForm.password}
+            onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })} />
           <input className={inputCls} placeholder="اسم ولي الأمر (اختياري)" value={studentForm.parent_name}
             onChange={(e) => setStudentForm({ ...studentForm, parent_name: e.target.value })} />
           <input className={`${inputCls} text-left`} dir="ltr" placeholder="موبايل ولي الأمر (اختياري)" value={studentForm.parent_phone}
             onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })} />
+          <select className={inputCls} value={studentForm.group_id}
+            onChange={(e) => setStudentForm({ ...studentForm, group_id: e.target.value })}>
+            <option value="">الجروب (اختياري دلوقتي)</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
+          </select>
+          <select className={inputCls} value={studentForm.payment_status}
+            onChange={(e) => setStudentForm({ ...studentForm, payment_status: e.target.value as "full" | "partial" })}>
+            <option value="partial">دفع جزئي</option>
+            <option value="full">دفع كامل</option>
+          </select>
+          <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={studentForm.amount_paid}
+            onChange={(e) => setStudentForm({ ...studentForm, amount_paid: e.target.value })} />
+          <input className={inputCls} type="number" placeholder="الإجمالي (ج.م)" value={studentForm.amount_total}
+            onChange={(e) => setStudentForm({ ...studentForm, amount_total: e.target.value })} />
+          <label className="flex items-center gap-2 font-bold text-navy-800">
+            <input type="checkbox" checked={studentForm.show_payment}
+              onChange={(e) => setStudentForm({ ...studentForm, show_payment: e.target.checked })} />
+            إظهار الدفع للطالب
+          </label>
         </div>
-        <button className={`${btnCls} mt-4`} disabled={!studentForm.name.trim() || !studentForm.email.trim()}
-          onClick={() => void act(async () => {
-            await createStudentProfile(studentForm);
-            setStudentForm({ name: "", email: "", parent_name: "", parent_phone: "" });
-          }, "اتضاف الطالب ✅ ابعت له رابط البورتال والإيميل والباسورد.")}>
-          ضيف طالب
+        <button className={`${btnCls} mt-4`}
+          disabled={creatingStudent || !studentForm.name.trim() || !studentForm.email.trim() || studentForm.password.length < 6}
+          onClick={() => void (async () => {
+            setCreatingStudent(true);
+            try {
+              const msg = await createStudentAccount({
+                name: studentForm.name, email: studentForm.email, password: studentForm.password,
+                parent_name: studentForm.parent_name, parent_phone: studentForm.parent_phone,
+                group_id: studentForm.group_id, payment_status: studentForm.payment_status,
+                amount_paid: Number(studentForm.amount_paid) || 0,
+                amount_total: Number(studentForm.amount_total) || 0,
+                show_payment: studentForm.show_payment,
+              });
+              setNotice(msg); setError("");
+              setStudentForm({
+                name: "", email: "", password: "", parent_name: "", parent_phone: "",
+                group_id: "", payment_status: "partial", amount_paid: "", amount_total: "1400", show_payment: true,
+              });
+              await load();
+            } catch (e) {
+              setNotice("");
+              setError(e instanceof Error ? e.message : "حصلت مشكلة، جرب تاني.");
+            } finally { setCreatingStudent(false); }
+          })()}>
+          {creatingStudent ? "بينشئ الحساب…" : "إنشاء حساب الطالب"}
         </button>
         <ul className="mt-4 divide-y divide-navy-100/70">
           {students.map((s) => (

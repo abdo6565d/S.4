@@ -1,0 +1,157 @@
+// ============================================================
+//  Mindivora — إنشاء حساب طالب من أدمن الموقع مباشرة
+//  Edge Function بتتلزق مرة واحدة في Supabase > Edge Functions
+//  (الخطوات بالعربي في supabase/PORTAL-README-AR.md)
+//
+//  الأمان:
+//  - مفتاح service_role موجود هنا بس على سيرفر Supabase،
+//    ومش بيظهر في الموقع ولا عند أي زائر.
+//  - الدالة بتتحقق إن اللي بيندهها أدمن (role = admin في profiles)
+//    قبل ما تنشئ أي حساب، فالطالب أو الزائر ما يقدرش يستخدمها.
+//  - الحساب بيتنشأ مؤكد تلقائيًا (email_confirm) فالطالب يدخل
+//    على طول، والتسجيل الذاتي العام يفضل مقفول زي ما هو.
+// ============================================================
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "method-not-allowed" }, 405);
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+  // 1) مين اللي بينده الدالة؟ لازم يكون مسجل دخوله.
+  const authHeader = req.headers.get("Authorization") ?? "";
+  const callerClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: callerData, error: callerError } = await callerClient.auth.getUser();
+  if (callerError || !callerData.user) {
+    return json({ error: "not-signed-in", message: "لازم تسجل دخولك كأدمن الأول." }, 401);
+  }
+
+  const admin = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // 2) لازم يكون أدمن فعلًا (role = admin)، مش أي حساب طالب.
+  const callerEmail = (callerData.user.email ?? "").toLowerCase();
+  const { data: callerProfile } = await admin
+    .from("profiles")
+    .select("id, role")
+    .or(`user_id.eq.${callerData.user.id},email.eq.${callerEmail}`)
+    .limit(1)
+    .maybeSingle();
+  if (!callerProfile || callerProfile.role !== "admin") {
+    return json({ error: "not-admin", message: "الحساب ده مش أدمن، فمش مسموح له ينشئ حسابات طلاب." }, 403);
+  }
+
+  // 3) بيانات الطالب من فورم الأدمن.
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return json({ error: "bad-json" }, 400); }
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const password = String(body.password ?? "");
+  const name = String(body.name ?? "").trim();
+  if (!email || !email.includes("@")) {
+    return json({ error: "bad-email", message: "اكتب إيميل صحيح للطالب." }, 400);
+  }
+  if (password.length < 6) {
+    return json({ error: "weak-password", message: "الباسورد لازم يكون 6 حروف على الأقل." }, 400);
+  }
+  if (!name) {
+    return json({ error: "bad-name", message: "اكتب اسم الطالب." }, 400);
+  }
+
+  // 4) إنشاء حساب الدخول مؤكدًا على طول، أو تحديث باسورده لو موجود.
+  let userId: string | null = null;
+  let alreadyExisted = false;
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email, password, email_confirm: true,
+    user_metadata: { name, role: "student" },
+  });
+  if (created?.user) {
+    userId = created.user.id;
+  } else {
+    // الإيميل موجود أصلًا؟ نلاقيه ونحدث باسورده ونربطه بالطالب.
+    const msg = (createError?.message ?? "").toLowerCase();
+    if (!msg.includes("already") && !msg.includes("exists") && !msg.includes("registered")) {
+      return json({ error: "create-failed", message: "ما قدرتش أنشئ الحساب، جرب تاني." }, 500);
+    }
+    alreadyExisted = true;
+    for (let page = 1; page <= 20 && !userId; page++) {
+      const { data: list } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+      const found = list?.users.find((u) => (u.email ?? "").toLowerCase() === email);
+      if (found) userId = found.id;
+      if (!list || list.users.length < 200) break;
+    }
+    if (!userId) {
+      return json({ error: "exists-not-found", message: "الإيميل ده مسجل أصلًا بس ما عرفتش أوصله، جرب إيميل تاني." }, 409);
+    }
+    const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
+      password, email_confirm: true,
+    });
+    if (updateError) {
+      return json({ error: "update-failed", message: "الحساب موجود بس ما قدرتش أحدّث باسورده." }, 500);
+    }
+  }
+
+  // 5) بروفايل الطالب (إنشاء أو ربط بالموجود)، من غير ما نمس حساب أدمن.
+  const { data: existingProfile } = await admin
+    .from("profiles").select("id, role").eq("email", email).maybeSingle();
+  if (existingProfile && existingProfile.role === "admin") {
+    return json({ error: "is-admin", message: "الإيميل ده حساب أدمن، ما ينفعش يبقى طالب." }, 409);
+  }
+  const profileFields = {
+    user_id: userId, email, role: "student", name,
+    parent_name: String(body.parent_name ?? ""),
+    parent_phone: String(body.parent_phone ?? ""),
+  };
+  const { data: profile, error: profileError } = existingProfile
+    ? await admin.from("profiles").update(profileFields).eq("id", existingProfile.id).select("id").single()
+    : await admin.from("profiles").insert(profileFields).select("id").single();
+  if (profileError || !profile) {
+    return json({ error: "profile-failed", message: "الحساب اتعمل بس ربط بيانات الطالب فشل، جرب تضيفه من تبويب الطلاب." }, 500);
+  }
+
+  // 6) اشتراك اختياري في جروب مع حالة الدفع، من نفس الفورم.
+  const groupId = String(body.group_id ?? "");
+  if (groupId) {
+    const { error: enrollError } = await admin.from("enrollments").upsert({
+      student_id: profile.id,
+      group_id: groupId,
+      payment_status: body.payment_status === "full" ? "full" : "partial",
+      amount_paid: Number(body.amount_paid) || 0,
+      amount_total: Number(body.amount_total) || 0,
+      show_payment: body.show_payment !== false,
+    }, { onConflict: "student_id,group_id" });
+    if (enrollError) {
+      return json({
+        ok: true, already_existed: alreadyExisted, profile_id: profile.id,
+        message: "الحساب اتعمل ✅ بس تسجيل الاشتراك في الجروب فشل، سجله من قسم الاشتراكات.",
+      });
+    }
+  }
+
+  return json({
+    ok: true,
+    already_existed: alreadyExisted,
+    profile_id: profile.id,
+    message: alreadyExisted
+      ? "الحساب كان موجود أصلًا، حدّثت باسورده وربطته بالطالب ✅"
+      : "اتعمل حساب الطالب ✅ ابعت له رابط البورتال والإيميل والباسورد.",
+  });
+});
