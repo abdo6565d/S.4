@@ -145,7 +145,7 @@ export default function BookingForm() {
         {type === "level" && (
           <div>
             <label className="mb-1.5 block font-bold text-navy-900" htmlFor="level">{t.booking.chooseLevel}</label>
-            <select id="level" value={levelTitle} onChange={(e) => setLevel(e.target.value)} className={inputCls}>
+            <select id="level" dir="ltr" value={levelTitle} onChange={(e) => setLevel(e.target.value)} className={`${inputCls} text-left`}>
               {course?.levels.map((l, i) => (
                 <option key={`${l.title}-${i}`} value={l.title}>Level {i + 1} — {l.title}{l.track ? ` (${l.track})` : ""}</option>
               ))}
