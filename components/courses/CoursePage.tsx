@@ -154,7 +154,7 @@ export default function CoursePage({ slug }: { slug: string }) {
               <svg aria-hidden className="path-glow pointer-events-none absolute inset-x-0 top-16 z-0 hidden h-24 w-full lg:block" viewBox="0 0 1000 100" preserveAspectRatio="none">
                 <path d="M0,55 C120,10 220,95 340,50 S560,5 680,55 S900,95 1000,45" fill="none" stroke="#ff8a3d" strokeWidth="5" strokeLinecap="round" strokeDasharray="1 14" />
               </svg>
-              <div className={`relative z-10 grid gap-5 sm:grid-cols-2 ${course.levels.length <= 5 ? "lg:grid-cols-3 2xl:grid-cols-5" : "lg:grid-cols-3"}`}>
+              <div className="relative z-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {shownLevels.map(({ level, i }, shownIdx) => {
                   const photo = levelPhoto(course.slug, i);
                   return (
