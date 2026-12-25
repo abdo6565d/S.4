@@ -276,10 +276,10 @@ export default function AdminBookingsPage() {
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-[1.6rem] bg-white p-5 shadow ring-1 ring-navy-100/70">
               <p className="text-3xl">📋</p>
-              <p className="mt-2 text-3xl font-extrabold text-navy-900">{bookings.length}</p>
-              <p className="font-extrabold text-navy-800">حجز وصل من الموقع</p>
+              <p className="mt-2 text-3xl font-extrabold text-navy-900">{newCount}</p>
+              <p className="font-extrabold text-navy-800">حجوزات جديدة</p>
               <p className="mt-0.5 text-sm font-medium text-navy-700/75">
-                {newCount > 0 ? `منهم ${newCount} جديد لسه ما اتواصلتش معاهم` : "ما فيش حجوزات جديدة مستنية"}
+                {newCount > 0 ? "وصلت من الموقع ومستنية تبص عليها" : "ما فيش حجوزات جديدة مستنية"}
               </p>
             </div>
             <div className="rounded-[1.6rem] bg-white p-5 shadow ring-1 ring-navy-100/70">
