@@ -16,6 +16,7 @@ import {
 } from "@/lib/booking/submit";
 import { isSupabaseConfigured, adminSignIn, adminSignOut, hasAdminSession } from "@/lib/supabase/client";
 import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
+import PortalManager from "@/components/admin/PortalManager";
 
 const TOKEN_KEY = "mindforge-admin-token";
 const STATUSES = ["جديد", "تم التواصل", "مؤكد", "ملغي"];
@@ -40,7 +41,7 @@ export default function AdminBookingsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("الكل");
   const [courseFilter, setCourseFilter] = useState("الكل");
-  const [tab, setTab] = useState<"bookings" | "projects">("bookings");
+  const [tab, setTab] = useState<"bookings" | "projects" | "portal">("bookings");
 
   const load = useCallback(async (tok: string) => {
     setState("loading"); setError("");
@@ -193,7 +194,7 @@ export default function AdminBookingsPage() {
         </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-2 rounded-full bg-white p-1.5 ring-1 ring-navy-100/70 sm:max-w-md">
+      <div className="mt-6 grid grid-cols-3 gap-2 rounded-full bg-white p-1.5 ring-1 ring-navy-100/70 sm:max-w-xl">
         <button onClick={() => setTab("bookings")}
           className={`rounded-full py-2.5 font-extrabold transition ${tab === "bookings" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
           📋 الحجوزات
@@ -201,6 +202,10 @@ export default function AdminBookingsPage() {
         <button onClick={() => setTab("projects")}
           className={`rounded-full py-2.5 font-extrabold transition ${tab === "projects" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
           🏆 مشاريع طلابنا
+        </button>
+        <button onClick={() => setTab("portal")}
+          className={`rounded-full py-2.5 font-extrabold transition ${tab === "portal" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
+          🎓 الطلاب
         </button>
       </div>
 
@@ -220,6 +225,12 @@ export default function AdminBookingsPage() {
 
       {tab === "projects" ? (
         <div className="mt-6"><StudentProjectsManager /></div>
+      ) : tab === "portal" ? (
+        supabaseMode ? <PortalManager /> : (
+          <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
+            بورتال الطلاب محتاج Supabase متظبط ومسجل دخولك بحساب الأدمن.
+          </p>
+        )
       ) : (
       <>
       {!isSheetConfigured() && (
