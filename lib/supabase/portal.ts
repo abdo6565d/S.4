@@ -100,6 +100,8 @@ export interface PortalMessage {
   id: string; student_id: string; body: string; is_read: boolean; created_at: string;
   teacher_id?: string | null; group_id?: string | null;
   sender_role?: "student" | "teacher";
+  /** قرأها الطالب؟ (تحديث 4 — غايب لو الـSQL لسه ما اتشغلش) */
+  student_read?: boolean;
   profiles?: { name: string; email: string } | null;
 }
 
@@ -162,13 +164,23 @@ export async function sendPortalMessage(
   const { error } = await sb().from("portal_messages").insert({
     student_id: studentId, body,
     teacher_id: teacherId ?? null, group_id: groupId ?? null, sender_role: "student",
+    student_read: true,
   });
   if (!error) return;
   // توافق خلفي: لو أعمدة المدرس لسه ما اتضافتش (portal-update-3.sql) الرسالة توصل بالشكل القديم.
   const msg = (error as { message?: string }).message ?? "";
-  if (/teacher_id|group_id|sender_role|column|schema cache/i.test(msg)) {
-    const retry = await sb().from("portal_messages").insert({ student_id: studentId, body });
+  if (/teacher_id|group_id|sender_role|student_read|column|schema cache/i.test(msg)) {
+    const retry = await sb().from("portal_messages").insert({
+      student_id: studentId, body,
+      teacher_id: teacherId ?? null, group_id: groupId ?? null, sender_role: "student",
+    });
     if (!retry.error) return;
+    const retryMsg = (retry.error as { message?: string }).message ?? "";
+    if (/teacher_id|group_id|sender_role|column|schema cache/i.test(retryMsg)) {
+      const legacy = await sb().from("portal_messages").insert({ student_id: studentId, body });
+      if (!legacy.error) return;
+      throw legacy.error;
+    }
     throw retry.error;
   }
   throw error;
@@ -200,8 +212,19 @@ export async function replyAsTeacher(input: {
 }) {
   const { error } = await sb().from("portal_messages").insert({
     ...input, group_id: input.group_id ?? null, sender_role: "teacher", is_read: true,
+    student_read: false, // غير مقروءة للطالب لحد ما يشوفها (تحديث 4)
   });
-  if (error) throw error;
+  if (!error) return;
+  // توافق خلفي: لو عمود student_read لسه ما اتضافش (portal-update-4.sql).
+  const msg = (error as { message?: string }).message ?? "";
+  if (/student_read|column|schema cache/i.test(msg)) {
+    const retry = await sb().from("portal_messages").insert({
+      ...input, group_id: input.group_id ?? null, sender_role: "teacher", is_read: true,
+    });
+    if (!retry.error) return;
+    throw retry.error;
+  }
+  throw error;
 }
 
 /* ---------- الأدمن ---------- */
@@ -381,6 +404,16 @@ export async function markAttendance(input: {
 }
 export async function deleteAttendance(id: string) {
   const { error } = await sb().from("attendance").delete().eq("id", id);
+  if (error) throw error;
+}
+/**
+ * الطالب يعلّم رسائل مدرسه مقروءة في الداتابيز (تحديث 4) — العدّاد
+ * بيبقى على الحساب نفسه فيظهر صح من أي جهاز. الدالة في Supabase
+ * بتقصر التعديل على رسائل الطالب نفسه وعمود student_read بس.
+ * لو الـSQL لسه ما اتشغلش هترمي خطأ والواجهة بتقع على localStorage.
+ */
+export async function markMyMessagesRead(): Promise<void> {
+  const { error } = await sb().rpc("mark_my_messages_read");
   if (error) throw error;
 }
 export async function markMessageRead(id: string) {

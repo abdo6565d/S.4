@@ -12,7 +12,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
   fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
-  fetchMyMessages, fetchProfilesByIds,
+  fetchMyMessages, fetchProfilesByIds, markMyMessagesRead,
   currentMonth, formatTime, groupSchedule,
   type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
 } from "@/lib/supabase/portal";
@@ -49,6 +49,14 @@ export default function PortalPage() {
     const seenAt = latest || new Date().toISOString();
     try { localStorage.setItem(`mindivora-portal-last-seen-${profileId}`, seenAt); } catch { /* خاص */ }
     setLastSeenAt(seenAt);
+    // تحديث 4: التعليم في الداتابيز عشان العدّاد يبقى على الحساب من أي جهاز.
+    // لو العمود لسه ما اتضافش (الـSQL ما اتشغلش) الـRPC هتفشل بهدوء
+    // والعدّاد يفضل شغال من localStorage زي ما هو.
+    if (msgs.some((m) => m.sender_role === "teacher" && m.student_read === false)) {
+      setMessages((prev) => prev.map((m) =>
+        m.sender_role === "teacher" ? { ...m, student_read: true } : m));
+      void markMyMessagesRead().catch(() => undefined);
+    }
   }, []);
 
   const load = useCallback(async (expected?: "student" | "teacher") => {
@@ -210,9 +218,14 @@ export default function PortalPage() {
   }
 
   const presentCount = attendance.filter((a) => a.present).length;
+  // العدّاد من الداتابيز (student_read) أول ما تحديث 4 يتشغل، وقبلها
+  // من آخر مرة شاف فيها الرسائل على الجهاز ده (localStorage).
+  const dbUnreadKnown = messages.some((m) => m.sender_role === "teacher" && "student_read" in m);
   const unreadCount = profile.role === "student"
-    ? messages.filter((m) => m.sender_role === "teacher" &&
-        (!lastSeenAt || new Date(m.created_at).getTime() > new Date(lastSeenAt).getTime())).length
+    ? dbUnreadKnown
+      ? messages.filter((m) => m.sender_role === "teacher" && m.student_read === false).length
+      : messages.filter((m) => m.sender_role === "teacher" &&
+          (!lastSeenAt || new Date(m.created_at).getTime() > new Date(lastSeenAt).getTime())).length
     : 0;
   const openMessages = () => {
     setToast("");
