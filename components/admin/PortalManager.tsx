@@ -1,11 +1,11 @@
 "use client";
 /**
- * إدارة التشغيل من الأدمن: نظرة عامة (Data + Analysis)، جروبات وطلاب
- * واشتراكات ودفع شهري، والمدرسين وحساب سيشنزهم.
- * الحضور والغياب ورسائل الطلاب بقوا عند المدرس في بورتاله، مش هنا.
- * الكورسات والليفلز من بيانات الموقع نفسها (data/courses).
+ * إدارة التشغيل من الأدمن: نظرة عامة، وجداول الجروبات والطلاب والمدرسين
+ * دايمًا ظاهرة، والإضافة/التعديل من مودال صغير بيفتح فوق الصفحة وبعد
+ * الحفظ يقفل ويرجع للجدول. الحضور ورسائل الطلاب عند المدرس في بورتاله.
+ * الداتابيز والوظائف زي ما هي بالظبط — التغيير في العرض بس.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchTeachers, fetchGroups, fetchAllEnrollments, fetchAllAttendance,
@@ -22,11 +22,52 @@ const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-3.5 p
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
 const btnCls = "rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50";
 const ghostCls = "rounded-full bg-white px-4 py-2 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
+const smallCls = "rounded-[0.65rem] bg-white px-2.5 py-1 text-sm font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
 const chip = (tone: string) => `ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${tone}`;
 const payChip = (st: string, paid?: number, due?: number) =>
   st === "full" ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>كامل ✅</span>
   : st === "partial" ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>جزئي {Number(paid)}/{Number(due)}</span>
   : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما دفعش</span>;
+const thCls = "bg-[#fbfdff] px-3 py-2.5 text-right text-[13px] font-extrabold text-navy-700/70";
+const tdCls = "border-t border-navy-100/60 px-3 py-3 align-middle font-semibold text-navy-900";
+
+type ModalKind = "group" | "student" | "teacher" | "enroll" | "payment" | null;
+
+function Modal({ title, hint, onClose, children }: {
+  title: string; hint?: string; onClose: () => void; children: ReactNode;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-navy-900/40 p-4 sm:items-center"
+      role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="w-full max-w-xl rounded-[1.6rem] bg-white p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-xl font-extrabold text-navy-900">{title}</h3>
+          <button type="button" aria-label="إغلاق" onClick={onClose}
+            className="rounded-[0.65rem] px-2.5 py-1 font-bold text-navy-700/70 ring-1 ring-navy-100 hover:ring-brand-400">✕</button>
+        </div>
+        {hint && <p className="mt-1 text-sm font-medium text-navy-700/85">{hint}</p>}
+        <div className="mt-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function TableHead({ title, query, setQuery, placeholder, addLabel, onAdd }: {
+  title: string; query: string; setQuery: (v: string) => void;
+  placeholder: string; addLabel: string; onAdd: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-xl font-extrabold text-navy-900">{title}</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <input className={`${inputCls} !w-56 !rounded-full`} placeholder={placeholder}
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button type="button" className={btnCls} onClick={onAdd}>{addLabel}</button>
+      </div>
+    </div>
+  );
+}
 
 export default function PortalManager(
   { section = "operations" }: { section?: "overview" | "operations" | "teachers" },
@@ -43,10 +84,12 @@ export default function PortalManager(
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [passwordsMissing, setPasswordsMissing] = useState(false);
   const [shownPw, setShownPw] = useState<Record<string, boolean>>({});
-  const enrollRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
-  const groupFormRef = useRef<HTMLElement>(null);
   const [notice, setNotice] = useState("");
+  const [modal, setModal] = useState<ModalKind>(null);
+  const [groupQ, setGroupQ] = useState("");
+  const [studentQ, setStudentQ] = useState("");
+  const [teacherQ, setTeacherQ] = useState("");
 
   const [studentForm, setStudentForm] = useState({
     name: "", email: "", password: "", parent_name: "", parent_phone: "",
@@ -54,6 +97,7 @@ export default function PortalManager(
     amount_paid: "", amount_total: "1400", show_payment: true,
   });
   const [creatingStudent, setCreatingStudent] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Profile | null>(null);
   const [groupForm, setGroupForm] = useState({
     id: "", name: "", course: COURSES[0].title, level: `Level 1 — ${COURSES[0].levels[0].title}`,
     schedule: [{ day: "السبت", time: "17:00" }] as ScheduleSlot[], session_link: "",
@@ -67,11 +111,9 @@ export default function PortalManager(
   const [editingTeacher, setEditingTeacher] = useState<Profile | null>(null);
 
   const load = useCallback(async () => {
-    // كل قسم لوحده: لو جدول الدفع الشهري لسه مش موجود، باقي الأقسام تشتغل عادي.
     const [s, t, g, e, a, p, pw] = await Promise.allSettled([
       fetchStudents(), fetchTeachers(), fetchGroups(), fetchAllEnrollments(),
-      fetchAllAttendance(), fetchAllPayments(),
-      fetchStudentPasswords(),
+      fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (t.status === "fulfilled") { setTeachers(t.value); setTeachersMissing(false); }
@@ -90,8 +132,8 @@ export default function PortalManager(
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  async function act(fn: () => Promise<void>, ok: string) {
-    try { await fn(); setNotice(ok); setError(""); await load(); }
+  async function act(fn: () => Promise<void>, ok: string): Promise<boolean> {
+    try { await fn(); setNotice(ok); setError(""); await load(); return true; }
     catch (e) {
       setNotice("");
       const raw = e instanceof Error ? e.message
@@ -105,15 +147,17 @@ export default function PortalManager(
           : /permission|policy|row-level/i.test(raw)
             ? "صلاحياتك الحالية مش أدمن، فالحفظ اترفض. سجل خروج وادخل بإيميل الأدمن."
             : /[\u0600-\u06FF]/.test(raw) ? raw : "حصلت مشكلة، جرب تاني.");
-    } finally {
-      topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return false;
     }
   }
+  const confirmDelete = (what: string, fn: () => Promise<void>, ok: string) => {
+    if (window.confirm(`متأكد إنك عايز تمسح ${what}؟ الخطوة دي مش هينفع تتراجع عنها.`)) {
+      void act(fn, ok);
+    }
+  };
 
   const studentName = (id: string) => students.find((s) => s.id === id)?.name || "طالب";
-  const teacherName = (id?: string | null) =>
-    teachers.find((t) => t.id === id)?.name || "";
-  /** سيشنز المدرس: جلسات مميزة (جروب+تاريخ) علّم حضورها، أو لجروباته قبل التحديث. */
+  const teacherName = (id?: string | null) => teachers.find((t) => t.id === id)?.name || "";
   const sessionsTaught = useCallback((teacherId: string, from: string, to: string) => {
     const groupOf = new Map(enrollments.map((e) => [e.id, e.group_id]));
     const teacherOfGroup = new Map(groups.map((g) => [g.id, g.teacher_id]));
@@ -129,7 +173,7 @@ export default function PortalManager(
   }, [attendance, enrollments, groups]);
   const today = new Date();
   const weekStart = new Date(today);
-  weekStart.setDate(today.getDate() - ((today.getDay() + 1) % 7)); // الأسبوع بيبدأ السبت
+  weekStart.setDate(today.getDate() - ((today.getDay() + 1) % 7));
   const weekEnd = new Date(weekStart); weekEnd.setDate(weekStart.getDate() + 6);
   const iso = (d: Date) => d.toISOString().slice(0, 10);
   const monthStart = `${currentMonth()}-01`;
@@ -162,7 +206,7 @@ export default function PortalManager(
       schedule: schedule.length ? schedule : [{ day: "السبت", time: "17:00" }],
       session_link: g.session_link, teacher_id: g.teacher_id ?? "",
     });
-    groupFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setModal("group");
   }
 
   const monthPayments = payments.filter((x) => x.month === month);
@@ -185,6 +229,25 @@ export default function PortalManager(
       <p className="mt-0.5 text-sm font-medium text-navy-700/75">{hint}</p>
     </div>
   );
+  const passwordCell = (id: string) => (
+    <span className="flex flex-wrap items-center gap-1.5 font-medium text-navy-700/85">
+      🔑 {passwords[id]
+        ? <>
+            <span dir="ltr" className="font-extrabold text-navy-900">
+              {shownPw[id] ? passwords[id] : "••••••••"}
+            </span>
+            <button type="button" className={smallCls}
+              onClick={() => setShownPw({ ...shownPw, [id]: !shownPw[id] })}>
+              {shownPw[id] ? "🙈 اخفي" : "👁️ اظهر"}
+            </button>
+            <button type="button" className={smallCls}
+              onClick={() => void navigator.clipboard?.writeText(passwords[id])}>📋 نسخ</button>
+          </>
+        : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>مش متسجل لسه</span>}
+    </span>
+  );
+  const match = (q: string, ...parts: (string | undefined | null)[]) =>
+    !q.trim() || parts.some((p) => p?.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
     <div ref={topRef} className="mt-6 space-y-6">
@@ -213,7 +276,7 @@ export default function PortalManager(
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
           {missingThisMonth.map((e) => `${e.profiles?.name || studentName(e.student_id)} (${e.portal_groups?.name})`).join("، ")}.
-          سجل دفعهم من قسم الدفع الشهري تحت.
+          سجل دفعهم من زرار «تسجيل دفع شهر» تحت.
         </p>
       )}
 
@@ -306,13 +369,526 @@ export default function PortalManager(
 
       {section === "teachers" && (
         <section className={cardCls}>
-          <h2 className="text-xl font-extrabold text-navy-900">👨‍🏫 المدرسين ({teachers.length})</h2>
+          <TableHead title={`👨‍🏫 كل المدرسين (${teachers.length})`}
+            query={teacherQ} setQuery={setTeacherQ} placeholder="🔍 ابحث باسم المدرس…"
+            addLabel="＋ إضافة مدرس"
+            onAdd={() => {
+              setEditingTeacher(null);
+              setTeacherForm({ name: "", email: "", password: "", phone: "" });
+              setModal("teacher");
+            }} />
           <p className="mt-1 font-medium text-navy-700/85">
-            ضيف المدرس هنا بحساب دخول خاص بيه، وبعدين عيّنه على الجروبات بتاعته من
-            قسم الجروبات. هو يدخل البورتال كمدرس، يشوف جروباته وطلابه، ويعلّم
-            الحضور والغياب ويرد على رسائل طلابه.
+            ضيف المدرس بحساب دخول خاص بيه، وبعدين عيّنه على الجروبات بتاعته من جدول
+            الجروبات. هو يدخل البورتال كمدرس، يشوف جروباته وطلابه، ويعلّم الحضور
+            والغياب ويرد على رسائل طلابه.
           </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-[15px]">
+              <thead><tr>
+                <th className={thCls}>المدرس</th><th className={thCls}>الإيميل · الموبايل</th>
+                <th className={thCls}>الجروبات المسؤول عنها</th><th className={thCls}>عدد الطلاب</th>
+                <th className={thCls}>سيشنز الأسبوع ده</th><th className={thCls}>سيشنز الشهر ده</th>
+                <th className={thCls}>إجراءات</th>
+              </tr></thead>
+              <tbody>
+                {teachers.filter((t) => match(teacherQ, t.name, t.email, t.parent_phone)).map((t) => {
+                  const myGroups = groups.filter((g) => g.teacher_id === t.id);
+                  const myStudents = new Set(enrollments
+                    .filter((e) => myGroups.some((g) => g.id === e.group_id))
+                    .map((e) => e.student_id)).size;
+                  return (
+                    <tr key={t.id}>
+                      <td className={tdCls}>
+                        <span className="font-extrabold">👨‍🏫 {t.name}</span>
+                        {!t.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
+                        <span className="mt-1 block">{passwordCell(t.id)}</span>
+                      </td>
+                      <td className={tdCls}>
+                        <span dir="ltr" className="font-medium text-navy-700/80">{t.email}</span>
+                        {t.parent_phone && <span dir="ltr" className="block text-sm font-medium text-navy-700/70">{t.parent_phone}</span>}
+                      </td>
+                      <td className={tdCls}>
+                        {myGroups.length === 0
+                          ? <span className="font-medium text-navy-700/80">لسه مش متعين على أي جروب — عيّنه من جدول الجروبات</span>
+                          : myGroups.map((g) => (
+                              <span key={g.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
+                                {g.course} — {g.name} ({enrollments.filter((e) => e.group_id === g.id).length} طالب)
+                              </span>
+                            ))}
+                      </td>
+                      <td className={tdCls}><b>{myStudents}</b> طالب</td>
+                      <td className={tdCls}><b>{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b> سيشن</td>
+                      <td className={tdCls}><b>{sessionsTaught(t.id, monthStart, monthEnd)}</b> سيشن</td>
+                      <td className={`${tdCls} whitespace-nowrap`}>
+                        <button type="button" className={smallCls}
+                          onClick={() => {
+                            setEditingTeacher(t);
+                            setTeacherForm({ name: t.name, email: t.email, password: "", phone: t.parent_phone });
+                            setModal("teacher");
+                          }}>✏️ تعديل</button>{" "}
+                        <button type="button" className={`${smallCls} text-red-600`}
+                          onClick={() => confirmDelete(`المدرس «${t.name}»`, () => deleteStudent(t.id),
+                            "اتمسح المدرس، وجروباته بقت من غير مدرس لحد ما تعيّن غيره")}>🗑️</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {teachers.length === 0 && (
+                  <tr><td className={tdCls} colSpan={7}>لسه ما فيش مدرسين مسجلين — دوس «＋ إضافة مدرس».</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-sm font-medium text-navy-700/75">
+            عدد السيشنز من جلسات الحضور اللي كل مدرس علّمها في بورتاله — جاهز لحساب
+            المرتب آخر الشهر. حساب المرتب (بالسيشن ولا شهري) لسه ما اتقررش، فالمعروض العدد بس.
+          </p>
+        </section>
+      )}
+
+      {section === "operations" && (<>
+
+      {/* ---------- جدول الجروبات ---------- */}
+      <section className={cardCls}>
+        <TableHead title={`👥 الجروبات (${groups.length})`}
+          query={groupQ} setQuery={setGroupQ} placeholder="🔍 ابحث عن جروب أو كورس…"
+          addLabel="＋ إضافة جروب"
+          onAdd={() => { resetGroupForm(); setModal("group"); }} />
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[900px] border-collapse text-[15px]">
+            <thead><tr>
+              <th className={thCls}>الجروب</th><th className={thCls}>الكورس · الليفل</th>
+              <th className={thCls}>المدرس المسؤول</th><th className={thCls}>المواعيد</th>
+              <th className={thCls}>الطلاب</th><th className={thCls}>لينك السيشن</th>
+              <th className={thCls}>إجراءات</th>
+            </tr></thead>
+            <tbody>
+              {groups.filter((g) => match(groupQ, g.name, g.course, g.level, teacherName(g.teacher_id))).map((g) => {
+                const count = enrollments.filter((e) => e.group_id === g.id).length;
+                return (
+                  <tr key={g.id}>
+                    <td className={`${tdCls} font-extrabold`}>{g.name}</td>
+                    <td className={tdCls}>{g.course}<span className="block text-sm font-medium text-navy-700/70">{g.level}</span></td>
+                    <td className={tdCls}>
+                      <select className={`${inputCls} !w-auto min-w-44 !py-1.5`} value={g.teacher_id ?? ""}
+                        onChange={(e) => void act(async () => {
+                          const saved = await saveGroup({
+                            id: g.id, name: g.name, teacher_id: e.target.value || null,
+                          });
+                          if (!saved.teacherSaved) {
+                            throw new Error("تعيين المدرس محتاج ملف supabase/portal-update-3.sql يتشغل في SQL Editor الأول.");
+                          }
+                        }, e.target.value ? "اتعيّن المدرس على الجروب ✅" : "اتشال المدرس من الجروب")}>
+                        <option value="">لسه ما فيش مدرس</option>
+                        {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                      {g.teacher_id
+                        ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>مسؤول عن الحضور والرسائل ✅</span>
+                        : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>⚠️ من غير مدرس</span>}
+                    </td>
+                    <td className={tdCls}>
+                      {groupSchedule(g).map((s) => `${s.day} ${formatTime(s.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
+                    </td>
+                    <td className={tdCls}>
+                      <b>{count}</b>/6
+                      <span className="ms-2 inline-block h-[7px] w-20 overflow-hidden rounded-full bg-navy-100/70 align-middle">
+                        <span className={`block h-full rounded-full ${count >= 6 ? "bg-red-600" : "bg-brand-500"}`}
+                          style={{ width: `${Math.min(100, (count / 6) * 100)}%` }} />
+                      </span>
+                    </td>
+                    <td className={tdCls}>
+                      {g.session_link
+                        ? <span className={chip("bg-blue-50 text-blue-700 ring-blue-200")}>🔗 موجود وظاهر للطلاب ✅</span>
+                        : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما اتحطش</span>}
+                      <span className="mt-1.5 flex items-center gap-1.5">
+                        <input dir="ltr" className={`${inputCls} !w-44 !py-1.5 text-left text-sm`}
+                          placeholder="رابط جلسة الجروب"
+                          value={linkDrafts[g.id] ?? g.session_link}
+                          onChange={(e) => setLinkDrafts({ ...linkDrafts, [g.id]: e.target.value })} />
+                        <button type="button" className={smallCls}
+                          onClick={() => void act(async () => {
+                            await saveGroup({ id: g.id, name: g.name, session_link: (linkDrafts[g.id] ?? g.session_link).trim() });
+                          }, "اتحفظ رابط الجلسة، وهيظهر لكل طلاب الجروب 🎟️")}>احفظ</button>
+                      </span>
+                    </td>
+                    <td className={`${tdCls} whitespace-nowrap`}>
+                      <button type="button" className={smallCls} onClick={() => editGroup(g)}>✏️ تعديل</button>{" "}
+                      <button type="button" className={`${smallCls} text-red-600`}
+                        onClick={() => confirmDelete(`الجروب «${g.name}»`, () => deleteGroup(g.id), "اتمسح الجروب")}>🗑️</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {groups.length === 0 && (
+                <tr><td className={tdCls} colSpan={7}>لسه ما فيش جروبات — دوس «＋ إضافة جروب».</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ---------- جدول الطلاب ---------- */}
+      <section className={cardCls}>
+        <TableHead title={`🎓 الطلاب (${students.length})`}
+          query={studentQ} setQuery={setStudentQ} placeholder="🔍 ابحث باسم الطالب…"
+          addLabel="＋ إضافة طالب"
+          onAdd={() => { setEditingStudent(null); setModal("student"); }} />
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[900px] border-collapse text-[15px]">
+            <thead><tr>
+              <th className={thCls}>الطالب</th><th className={thCls}>الجروبات المشترك فيها</th>
+              <th className={thCls}>موبايل ولي الأمر</th><th className={thCls}>الاشتراك الشهري</th>
+              <th className={thCls}>حالة دفع {monthLabel}</th><th className={thCls}>الظهور</th>
+              <th className={thCls}>إجراءات</th>
+            </tr></thead>
+            <tbody>
+              {students.filter((s) => match(studentQ, s.name, s.email, s.parent_phone, s.parent_name)).map((s) => {
+                const mine = enrollments.filter((e) => e.student_id === s.id);
+                const monthly = mine.reduce((sum, e) =>
+                  sum + Number(paymentOf(e.id, month)?.amount_due ?? e.amount_total ?? 0), 0);
+                return (
+                  <tr key={s.id}>
+                    <td className={tdCls}>
+                      <span className="font-extrabold">{s.name}</span>
+                      {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
+                      <span dir="ltr" className="block text-sm font-medium text-navy-700/70">{s.email}</span>
+                      <span className="mt-1 block">{passwordCell(s.id)}</span>
+                    </td>
+                    <td className={tdCls}>
+                      {mine.length === 0
+                        ? <span className="font-medium text-navy-700/80">لسه مش مشترك في أي جروب</span>
+                        : mine.map((e) => (
+                            <span key={e.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
+                              {e.portal_groups?.course} — {e.portal_groups?.name}
+                            </span>
+                          ))}
+                      <button type="button" className={`${smallCls} ms-2`}
+                        onClick={() => {
+                          setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
+                          setModal("enroll");
+                        }}>➕ ضيفه لجروب / كورس تاني</button>
+                    </td>
+                    <td className={tdCls}>
+                      {s.parent_name && <span className="block font-medium">{s.parent_name}</span>}
+                      <span dir="ltr" className="font-medium text-navy-700/80">{s.parent_phone || "—"}</span>
+                    </td>
+                    <td className={tdCls}>{mine.length ? `${monthly.toLocaleString("ar-EG")} ج.م` : "—"}</td>
+                    <td className={tdCls}>
+                      {mine.length === 0 ? "—" : mine.map((e) => {
+                        const cur = paymentOf(e.id, month);
+                        return (
+                          <span key={e.id} className="flex flex-wrap items-center">
+                            <span className="text-sm font-medium text-navy-700/75">{e.portal_groups?.name}:</span>
+                            {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
+                              : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
+                          </span>
+                        );
+                      })}
+                    </td>
+                    <td className={`${tdCls} whitespace-nowrap`}>
+                      <label className="flex items-center gap-1.5 font-bold">
+                        <input type="checkbox" checked={s.show_payment}
+                          onChange={(e) => void act(() => updateStudentVisibility(s.id, { show_payment: e.target.checked }), "اتحدثت إعدادات الظهور")} />
+                        إظهار الدفع
+                      </label>
+                      <label className="mt-1 flex items-center gap-1.5 font-bold">
+                        <input type="checkbox" checked={s.show_attendance}
+                          onChange={(e) => void act(() => updateStudentVisibility(s.id, { show_attendance: e.target.checked }), "اتحدثت إعدادات الظهور")} />
+                        إظهار الحضور
+                      </label>
+                    </td>
+                    <td className={`${tdCls} whitespace-nowrap`}>
+                      <button type="button" className={smallCls}
+                        onClick={() => {
+                          setEditingStudent(s);
+                          setStudentForm({ ...studentForm, name: s.name, email: s.email,
+                            parent_name: s.parent_name, parent_phone: s.parent_phone });
+                          setModal("student");
+                        }}>✏️ تعديل</button>{" "}
+                      <button type="button" className={`${smallCls} text-red-600`}
+                        onClick={() => confirmDelete(`الطالب «${s.name}»`, () => deleteStudent(s.id), "اتمسح الطالب")}>🗑️</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {students.length === 0 && (
+                <tr><td className={tdCls} colSpan={7}>لسه ما فيش طلاب — دوس «＋ إضافة طالب».</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-sm font-medium text-navy-700/75">
+          الطالب اللي يدخل جروب جديد بيبقى له اشتراك ودفع منفصل للجروب ده، وبيبان هنا في نفس الصف.
+        </p>
+      </section>
+
+      {/* ---------- جدول الاشتراكات والدفع الشهري ---------- */}
+      <section className={cardCls}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع الشهري</h2>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={ghostCls} onClick={() => setModal("enroll")}>
+              ➕ اشتراك في جروب تاني
+            </button>
+            <button type="button" className={btnCls} onClick={() => setModal("payment")}>
+              💰 تسجيل / تعديل دفع شهر
+            </button>
+          </div>
+        </div>
+        <p className="mt-1 font-medium text-navy-700/85">
+          كل اشتراك له دفع لوحده كل شهر، وأول ما شهر جديد يبدأ هتلاقي تنبيه فوق
+          بأسماء اللي لسه ما اتسجلش دفعهم.
+        </p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[820px] border-collapse text-[15px]">
+            <thead><tr>
+              <th className={thCls}>الطالب</th><th className={thCls}>الجروب · الكورس</th>
+              <th className={thCls}>دفع {monthLabel}</th><th className={thCls}>سجل الشهور</th>
+              <th className={thCls}>إجراءات</th>
+            </tr></thead>
+            <tbody>
+              {enrollments.map((e) => {
+                const cur = paymentOf(e.id, month);
+                const history = payments.filter((p) => p.enrollment_id === e.id);
+                return (
+                  <tr key={e.id}>
+                    <td className={`${tdCls} font-extrabold`}>
+                      {e.profiles?.name || studentName(e.student_id)}
+                    </td>
+                    <td className={tdCls}>{e.portal_groups?.name} · {e.portal_groups?.course}</td>
+                    <td className={tdCls}>
+                      {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
+                        : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
+                    </td>
+                    <td className={tdCls}>
+                      {history.length === 0
+                        ? <span className="font-medium text-navy-700/75">لسه ما فيش دفعات</span>
+                        : history.map((p) => (
+                            <span key={p.id} className="inline-flex items-center">
+                              <span dir="ltr">{p.month}</span>:{payChip(p.status, p.amount_paid, p.amount_due)}
+                              <button type="button" className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
+                                onClick={() => confirmDelete(`دفع شهر ${p.month}`, () => deletePayment(p.id), "اتمسح دفع الشهر")}>✕</button>
+                            </span>
+                          ))}
+                    </td>
+                    <td className={`${tdCls} whitespace-nowrap`}>
+                      <button type="button" className={smallCls}
+                        onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
+                        {e.show_payment ? "اخفي الدفع عن الطالب" : "اظهر الدفع للطالب"}
+                      </button>{" "}
+                      <button type="button" className={`${smallCls} text-red-600`}
+                        onClick={() => confirmDelete("الاشتراك ده", () => deleteEnrollment(e.id), "اتمسح الاشتراك")}>🗑️ مسح الاشتراك</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {enrollments.length === 0 && (
+                <tr><td className={tdCls} colSpan={5}>لسه ما فيش اشتراكات.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      </>)}
+
+      {/* ---------- مودال الجروب ---------- */}
+      {modal === "group" && (
+        <Modal title={groupForm.id ? "✏️ تعديل الجروب" : "👥 إضافة جروب جديد"}
+          hint="املأ البيانات ودوس حفظ — الفورم هيقفل وترجع لجدول الجروبات."
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input className={inputCls} placeholder="اسم الجروب (مثال: RoboTeam1)" value={groupForm.name}
+              onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} />
+            <select className={inputCls} value={groupForm.course}
+              onChange={(e) => {
+                const c = COURSES.find((x) => x.title === e.target.value)!;
+                setGroupForm({ ...groupForm, course: c.title, level: `Level 1 — ${c.levels[0].title}` });
+              }}>
+              {COURSES.map((c) => <option key={c.slug} value={c.title}>{c.title}</option>)}
+            </select>
+            <select className={inputCls} value={groupForm.level}
+              onChange={(e) => setGroupForm({ ...groupForm, level: e.target.value })}>
+              {courseLevels.map((l, i) => {
+                const v = `Level ${i + 1} — ${l.title}`;
+                return <option key={v} value={v}>{v}</option>;
+              })}
+            </select>
+            <select className={inputCls} value={groupForm.teacher_id}
+              onChange={(e) => setGroupForm({ ...groupForm, teacher_id: e.target.value })}>
+              <option value="">👨‍🏫 المدرس المسؤول (اختياري دلوقتي)</option>
+              {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <p className="mt-4 font-extrabold text-navy-900">📅 مواعيد الجروب — كل يوم بساعته</p>
+          <div className="mt-2 space-y-2">
+            {groupForm.schedule.map((slot, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <select className={`${inputCls} !w-36`} value={slot.day}
+                  onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, day: e.target.value } : s) })}>
+                  {WEEK_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
+                </select>
+                <input type="time" className={`${inputCls} !w-36`} value={slot.time}
+                  onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, time: e.target.value } : s) })} />
+                <span className="font-bold text-navy-700/80">{slot.day} {formatTime(slot.time)}</span>
+                {groupForm.schedule.length > 1 && (
+                  <button type="button" className={`${ghostCls} text-red-600`}
+                    onClick={() => setGroupForm({ ...groupForm, schedule: groupForm.schedule.filter((_, j) => j !== i) })}>
+                    شيل اليوم
+                  </button>
+                )}
+              </div>
+            ))}
+            <button type="button" className={ghostCls}
+              onClick={() => setGroupForm({ ...groupForm, schedule: [...groupForm.schedule, { day: "الأربعاء", time: "17:00" }] })}>
+              ➕ ضيف يوم تاني
+            </button>
+          </div>
+          <input className={`${inputCls} mt-4 text-left`} dir="ltr"
+            placeholder="رابط الجلسة (اختياري دلوقتي — تقدر تحطه بعدين من جدول الجروبات)"
+            value={groupForm.session_link}
+            onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            <button type="button" className={`${btnCls} flex-1`} disabled={!groupForm.name.trim()}
+              onClick={() => void (async () => {
+                const ok = await act(async () => {
+                  const saved = await saveGroup({
+                    id: groupForm.id || undefined, name: groupForm.name,
+                    course: groupForm.course, level: groupForm.level,
+                    schedule: groupForm.schedule,
+                    days: groupForm.schedule.map((s) => s.day).join("، "),
+                    session_time: groupForm.schedule[0] ? formatTime(groupForm.schedule[0].time) : "",
+                    session_link: groupForm.session_link.trim(),
+                    teacher_id: groupForm.teacher_id || null,
+                  });
+                  if (!saved.scheduleSaved || !saved.teacherSaved) {
+                    throw new Error("اتحفظ الجروب، بس تعيين المدرس و/أو ساعات كل يوم لسه محتاجين ملفات supabase/portal-update-1.sql وportal-update-3.sql يتشغلوا في SQL Editor عشان يتسجلوا.");
+                  }
+                }, "اتحفظ الجروب بمواعيده ✅");
+                if (ok) { resetGroupForm(); setModal(null); }
+              })()}>
+              💾 {groupForm.id ? "احفظ التعديل" : "حفظ الجروب"}
+            </button>
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ---------- مودال الطالب ---------- */}
+      {modal === "student" && (
+        <Modal title={editingStudent ? "✏️ تعديل الطالب" : "🎓 إضافة طالب جديد"}
+          hint={editingStudent
+            ? "عدّل البيانات ودوس حفظ — الفورم هيقفل وترجع لجدول الطلاب."
+            : "املأ البيانات ودوس حفظ — هيتعمل له حساب دخول للبورتال، واشتراكه في الجروب ودفع الشهر الحالي، والفورم هيقفل وترجع للجدول."}
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input className={inputCls} placeholder="اسم الطالب" value={studentForm.name}
+              onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })} />
+            <input className={`${inputCls} text-left`} dir="ltr" placeholder="إيميل الدخول"
+              value={studentForm.email} disabled={Boolean(editingStudent)}
+              onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })} />
+            {!editingStudent && (
+              <input className={`${inputCls} text-left`} dir="ltr" type="text"
+                placeholder="باسورد الدخول (6 حروف على الأقل)" value={studentForm.password}
+                onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })} />
+            )}
+            <input className={inputCls} placeholder="اسم ولي الأمر (اختياري)" value={studentForm.parent_name}
+              onChange={(e) => setStudentForm({ ...studentForm, parent_name: e.target.value })} />
+            <input className={`${inputCls} text-left`} dir="ltr" placeholder="موبايل ولي الأمر (اختياري)"
+              value={studentForm.parent_phone}
+              onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })} />
+            {!editingStudent && (<>
+              <select className={inputCls} value={studentForm.group_id}
+                onChange={(e) => setStudentForm({ ...studentForm, group_id: e.target.value })}>
+                <option value="">الجروب (اختياري دلوقتي)</option>
+                {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
+              </select>
+              <select className={inputCls} value={studentForm.payment_status}
+                onChange={(e) => setStudentForm({ ...studentForm, payment_status: e.target.value as "full" | "partial" })}>
+                <option value="partial">دفع جزئي</option>
+                <option value="full">دفع كامل</option>
+              </select>
+              <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={studentForm.amount_paid}
+                onChange={(e) => setStudentForm({ ...studentForm, amount_paid: e.target.value })} />
+              <input className={inputCls} type="number" placeholder="الاشتراك الشهري المستحق (ج.م)" value={studentForm.amount_total}
+                onChange={(e) => setStudentForm({ ...studentForm, amount_total: e.target.value })} />
+              <label className="flex items-center gap-2 font-bold text-navy-800">
+                <input type="checkbox" checked={studentForm.show_payment}
+                  onChange={(e) => setStudentForm({ ...studentForm, show_payment: e.target.checked })} />
+                إظهار الدفع للطالب
+              </label>
+            </>)}
+          </div>
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            {editingStudent ? (
+              <button type="button" className={`${btnCls} flex-1`} disabled={!studentForm.name.trim()}
+                onClick={() => void (async () => {
+                  const ok = await act(() => updateProfile(editingStudent.id, {
+                    name: studentForm.name.trim(),
+                    parent_name: studentForm.parent_name.trim(),
+                    parent_phone: studentForm.parent_phone.trim(),
+                  }), "اتحفظ تعديل الطالب ✅");
+                  if (ok) { setEditingStudent(null); setModal(null); }
+                })()}>💾 احفظ التعديل</button>
+            ) : (
+              <button type="button" className={`${btnCls} flex-1`}
+                disabled={creatingStudent || !studentForm.name.trim() || !studentForm.email.trim() || studentForm.password.length < 6}
+                onClick={() => void (async () => {
+                  setCreatingStudent(true);
+                  try {
+                    const msg = await createStudentAccount({
+                      name: studentForm.name, email: studentForm.email, password: studentForm.password,
+                      parent_name: studentForm.parent_name, parent_phone: studentForm.parent_phone,
+                      group_id: studentForm.group_id, payment_status: studentForm.payment_status,
+                      amount_paid: Number(studentForm.amount_paid) || 0,
+                      amount_total: Number(studentForm.amount_total) || 0,
+                      show_payment: studentForm.show_payment,
+                    });
+                    if (studentForm.group_id) {
+                      const [freshStudents, freshEnrollments] = await Promise.all([
+                        fetchStudents(), fetchAllEnrollments(),
+                      ]);
+                      const stu = freshStudents.find(
+                        (s) => s.email === studentForm.email.trim().toLowerCase());
+                      const enr = freshEnrollments.find(
+                        (e) => e.student_id === stu?.id && e.group_id === studentForm.group_id);
+                      if (stu && enr) {
+                        await savePayment({
+                          enrollment_id: enr.id, student_id: stu.id, month,
+                          amount_due: Number(studentForm.amount_total) || 0,
+                          amount_paid: Number(studentForm.amount_paid) || 0,
+                          status: studentForm.payment_status,
+                        });
+                      }
+                    }
+                    setNotice(msg); setError("");
+                    setStudentForm({
+                      name: "", email: "", password: "", parent_name: "", parent_phone: "",
+                      group_id: "", payment_status: "partial", amount_paid: "", amount_total: "1400", show_payment: true,
+                    });
+                    await load();
+                    setModal(null);
+                  } catch (e) {
+                    setNotice("");
+                    setError(e instanceof Error ? e.message : "حصلت مشكلة، جرب تاني.");
+                  } finally { setCreatingStudent(false); }
+                })()}>
+                {creatingStudent ? "بينشئ الحساب…" : "💾 حفظ الطالب"}
+              </button>
+            )}
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ---------- مودال المدرس ---------- */}
+      {modal === "teacher" && (
+        <Modal title={editingTeacher ? "✏️ تعديل المدرس" : "👨‍🏫 إضافة مدرس جديد"}
+          hint="املأ البيانات ودوس حفظ — الفورم هيقفل وترجع لجدول المدرسين."
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
             <input className={inputCls} placeholder="اسم المدرس" value={teacherForm.name}
               onChange={(e) => setTeacherForm({ ...teacherForm, name: e.target.value })} />
             <input className={`${inputCls} text-left`} dir="ltr" placeholder="إيميل الدخول"
@@ -326,29 +902,22 @@ export default function PortalManager(
               value={teacherForm.phone}
               onChange={(e) => setTeacherForm({ ...teacherForm, phone: e.target.value })} />
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
             {editingTeacher ? (
-              <>
-                <button type="button" className={btnCls} disabled={!teacherForm.name.trim()}
-                  onClick={() => void act(async () => {
-                    await updateProfile(editingTeacher.id, {
-                      name: teacherForm.name.trim(), parent_phone: teacherForm.phone.trim(),
-                    });
+              <button type="button" className={`${btnCls} flex-1`} disabled={!teacherForm.name.trim()}
+                onClick={() => void (async () => {
+                  const ok = await act(() => updateProfile(editingTeacher.id, {
+                    name: teacherForm.name.trim(), parent_phone: teacherForm.phone.trim(),
+                  }), "اتحفظ تعديل المدرس ✅");
+                  if (ok) {
                     setEditingTeacher(null);
                     setTeacherForm({ name: "", email: "", password: "", phone: "" });
-                  }, "اتحفظ تعديل المدرس ✅")}>
-                  احفظ التعديل
-                </button>
-                <button type="button" className={ghostCls}
-                  onClick={() => {
-                    setEditingTeacher(null);
-                    setTeacherForm({ name: "", email: "", password: "", phone: "" });
-                  }}>
-                  إلغاء
-                </button>
-              </>
+                    setModal(null);
+                  }
+                })()}>💾 احفظ التعديل</button>
             ) : (
-              <button type="button" className={btnCls}
+              <button type="button" className={`${btnCls} flex-1`}
                 disabled={creatingTeacher || !teacherForm.name.trim() || !teacherForm.email.trim() || teacherForm.password.length < 6}
                 onClick={() => void (async () => {
                   setCreatingTeacher(true);
@@ -360,526 +929,157 @@ export default function PortalManager(
                     setNotice(msg); setError("");
                     setTeacherForm({ name: "", email: "", password: "", phone: "" });
                     await load();
+                    setModal(null);
                   } catch (e) {
                     setNotice("");
                     setError(e instanceof Error ? e.message : "حصلت مشكلة، جرب تاني.");
                   } finally { setCreatingTeacher(false); }
                 })()}>
-                {creatingTeacher ? "بينشئ الحساب…" : "إنشاء حساب المدرس"}
+                {creatingTeacher ? "بينشئ الحساب…" : "💾 حفظ المدرس"}
               </button>
             )}
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
           </div>
-          {teachers.length === 0 && (
-            <p className="mt-4 font-medium text-navy-700/85">لسه ما فيش مدرسين مسجلين.</p>
-          )}
-          <ul className="mt-4 divide-y divide-navy-100/70">
-            {teachers.map((t) => {
-              const myGroups = groups.filter((g) => g.teacher_id === t.id);
-              return (
-                <li key={t.id} className="py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <span className="font-bold text-navy-900">
-                      👨‍🏫 {t.name}{" "}
-                      <span dir="ltr" className="font-medium text-navy-700/70">{t.email}</span>
-                      {t.parent_phone && (
-                        <span dir="ltr" className="ms-2 font-medium text-navy-700/70">{t.parent_phone}</span>
-                      )}
-                      {!t.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
-                      <span className="mt-1.5 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
-                        🔑 الباسورد:
-                        {passwords[t.id]
-                          ? <>
-                              <span dir="ltr" className="font-extrabold text-navy-900">
-                                {shownPw[t.id] ? passwords[t.id] : "••••••••"}
-                              </span>
-                              <button type="button" className={ghostCls}
-                                onClick={() => setShownPw({ ...shownPw, [t.id]: !shownPw[t.id] })}>
-                                {shownPw[t.id] ? "🙈 اخفي" : "👁️ اظهر"}
-                              </button>
-                              <button type="button" className={ghostCls}
-                                onClick={() => void navigator.clipboard?.writeText(passwords[t.id])}>
-                                📋 نسخ
-                              </button>
-                            </>
-                          : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>مش متسجل لسه</span>}
-                      </span>
-                      <span className="mt-1.5 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
-                        👥 جروباته:
-                        {myGroups.length === 0
-                          ? "لسه مش متعين على أي جروب — عيّنه من قسم الجروبات"
-                          : myGroups.map((g) => (
-                              <span key={g.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
-                                {g.course} — {g.name} (
-                                {enrollments.filter((e) => e.group_id === g.id).length} طالب)
-                              </span>
-                            ))}
-                      </span>
-                    </span>
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-2xl bg-[#fbfdff] px-4 py-2 text-center ring-1 ring-navy-100/70">
-                        <b className="block text-xl text-navy-900">{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b>
-                        <span className="text-sm font-bold text-navy-700/75">سيشن الأسبوع ده</span>
-                      </span>
-                      <span className="rounded-2xl bg-brand-50 px-4 py-2 text-center ring-1 ring-brand-100">
-                        <b className="block text-xl text-brand-700">{sessionsTaught(t.id, monthStart, monthEnd)}</b>
-                        <span className="text-sm font-bold text-navy-700/75">سيشن الشهر ده</span>
-                      </span>
-                      <button type="button" className={ghostCls}
-                        onClick={() => {
-                          setEditingTeacher(t);
-                          setTeacherForm({ name: t.name, email: t.email, password: "", phone: t.parent_phone });
-                          topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }}>
-                        تعديل
-                      </button>
-                      <button type="button" className={`${ghostCls} text-red-600`}
-                        onClick={() => void act(() => deleteStudent(t.id),
-                          "اتمسح المدرس، وجروباته بقت من غير مدرس لحد ما تعيّن غيره")}>
-                        مسح
-                      </button>
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-3 text-sm font-medium text-navy-700/75">
-            عدد السيشنز من جلسات الحضور اللي المدرس علّمها بنفسه في بورتاله.
-            حساب المرتب (بالسيشن ولا شهري) لسه ما اتقررش، فالمعروض العدد بس.
-          </p>
-        </section>
+        </Modal>
       )}
 
-      {section === "operations" && (<>
-
-      {/* ---------- الجروبات ---------- */}
-      <section ref={groupFormRef} className={cardCls}>
-        <h2 className="text-xl font-extrabold text-navy-900">👥 الجروبات</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <input className={inputCls} placeholder="اسم الجروب (مثال: RoboTeam1)" value={groupForm.name}
-            onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} />
-          <select className={inputCls} value={groupForm.course}
-            onChange={(e) => {
-              const c = COURSES.find((x) => x.title === e.target.value)!;
-              setGroupForm({ ...groupForm, course: c.title, level: `Level 1 — ${c.levels[0].title}` });
-            }}>
-            {COURSES.map((c) => <option key={c.slug} value={c.title}>{c.title}</option>)}
-          </select>
-          <select className={inputCls} value={groupForm.level}
-            onChange={(e) => setGroupForm({ ...groupForm, level: e.target.value })}>
-            {courseLevels.map((l, i) => {
-              const v = `Level ${i + 1} — ${l.title}`;
-              return <option key={v} value={v}>{v}</option>;
-            })}
-          </select>
-          <select className={inputCls} value={groupForm.teacher_id}
-            onChange={(e) => setGroupForm({ ...groupForm, teacher_id: e.target.value })}>
-            <option value="">👨‍🏫 المدرس المسؤول (اختياري دلوقتي)</option>
-            {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </div>
-        <p className="mt-4 font-extrabold text-navy-900">📅 مواعيد الجروب — كل يوم بساعته</p>
-        <div className="mt-2 space-y-2">
-          {groupForm.schedule.map((slot, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
-              <select className={`${inputCls} !w-40`} value={slot.day}
-                onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, day: e.target.value } : s) })}>
-                {WEEK_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-              <input type="time" className={`${inputCls} !w-40`} value={slot.time}
-                onChange={(e) => setGroupForm({ ...groupForm, schedule: groupForm.schedule.map((s, j) => j === i ? { ...s, time: e.target.value } : s) })} />
-              <span className="font-bold text-navy-700/80">{slot.day} {formatTime(slot.time)}</span>
-              {groupForm.schedule.length > 1 && (
-                <button type="button" className={`${ghostCls} text-red-600`}
-                  onClick={() => setGroupForm({ ...groupForm, schedule: groupForm.schedule.filter((_, j) => j !== i) })}>
-                  شيل اليوم
-                </button>
-              )}
-            </div>
-          ))}
-          <button type="button" className={ghostCls}
-            onClick={() => setGroupForm({ ...groupForm, schedule: [...groupForm.schedule, { day: "الأربعاء", time: "17:00" }] })}>
-            ➕ ضيف يوم تاني
-          </button>
-        </div>
-        <input className={`${inputCls} mt-4 text-left`} dir="ltr" placeholder="رابط الجلسة (اختياري دلوقتي — تقدر تحطه بعدين من كارت الجروب)"
-          value={groupForm.session_link}
-          onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
-        <div className="mt-4 flex gap-2">
-          <button type="button" className={btnCls} disabled={!groupForm.name.trim()}
-            onClick={() => void act(async () => {
-              const saved = await saveGroup({
-                id: groupForm.id || undefined, name: groupForm.name,
-                course: groupForm.course, level: groupForm.level,
-                schedule: groupForm.schedule,
-                days: groupForm.schedule.map((s) => s.day).join("، "),
-                session_time: groupForm.schedule[0] ? formatTime(groupForm.schedule[0].time) : "",
-                session_link: groupForm.session_link.trim(),
-                teacher_id: groupForm.teacher_id || null,
-              });
-              resetGroupForm();
-              if (!saved.scheduleSaved || !saved.teacherSaved) {
-                throw new Error("اتحفظ الجروب، بس تعيين المدرس و/أو ساعات كل يوم لسه محتاجين ملفات supabase/portal-update-1.sql وportal-update-3.sql يتشغلوا في SQL Editor عشان يتسجلوا.");
-              }
-            }, "اتحفظ الجروب بمواعيده ✅")}>
-            {groupForm.id ? "احفظ التعديل" : "ضيف جروب"}
-          </button>
-          {groupForm.id && <button type="button" className={ghostCls} onClick={resetGroupForm}>إلغاء</button>}
-        </div>
-        <ul className="mt-4 space-y-3">
-          {groups.map((g) => (
-            <li key={g.id} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-navy-900">
-                  {g.name} <span className="font-medium text-navy-700/70">— {g.course} · {g.level}</span>
-                </span>
-                <span className="flex gap-2">
-                  <button type="button" className={ghostCls} onClick={() => editGroup(g)}>تعديل</button>
-                  <button type="button" className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteGroup(g.id), "اتمسح الجروب")}>مسح</button>
-                </span>
-              </div>
-              <p className="mt-1.5 font-medium text-navy-800">
-                📅 {groupSchedule(g).map((s) => `${s.day} ${formatTime(s.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
-                {" · "}🎓 {enrollments.filter((e) => e.group_id === g.id).length} طالب
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="font-extrabold text-navy-900">👨‍🏫 المدرس المسؤول:</span>
-                <select className={`${inputCls} !w-auto min-w-52`} value={g.teacher_id ?? ""}
-                  onChange={(e) => void act(async () => {
-                    const saved = await saveGroup({
-                      id: g.id, name: g.name, teacher_id: e.target.value || null,
-                    });
-                    if (!saved.teacherSaved) {
-                      throw new Error("تعيين المدرس محتاج ملف supabase/portal-update-3.sql يتشغل في SQL Editor الأول.");
-                    }
-                  }, e.target.value ? "اتعيّن المدرس على الجروب ✅" : "اتشال المدرس من الجروب")}>
-                  <option value="">لسه ما فيش مدرس</option>
-                  {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-                {g.teacher_id
-                  ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>{teacherName(g.teacher_id)} مسؤول عن الحضور والرسائل ✅</span>
-                  : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>من غير مدرس: الحضور والرسائل مش هيشتغلوا للجروب ده ⚠️</span>}
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="font-extrabold text-navy-900">🎟️ رابط جلسة الجروب:</span>
-                <input dir="ltr" className={`${inputCls} !w-auto min-w-64 flex-1 text-left`}
-                  placeholder="الصق رابط الجلسة هنا وهيظهر لكل طلاب الجروب"
-                  value={linkDrafts[g.id] ?? g.session_link}
-                  onChange={(e) => setLinkDrafts({ ...linkDrafts, [g.id]: e.target.value })} />
-                <button type="button" className={btnCls}
-                  onClick={() => void act(async () => {
-                    await saveGroup({ id: g.id, name: g.name, session_link: (linkDrafts[g.id] ?? g.session_link).trim() });
-                  }, "اتحفظ رابط الجلسة، وهيظهر لكل طلاب الجروب 🎟️")}>
-                  احفظ الرابط
-                </button>
-                {g.session_link && <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>الرابط ظاهر للطلاب ✅</span>}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* ---------- الطلاب ---------- */}
-      <section className={cardCls}>
-        <h2 className="text-xl font-extrabold text-navy-900">🎓 الطلاب ({students.length})</h2>
-        <p className="mt-1 font-medium text-navy-700/85">
-          فورم واحد يعمل كل حاجة: حساب دخول الطالب بالإيميل والباسورد، وبياناته، واشتراكه في الجروب ودفع الشهر الحالي.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <input className={inputCls} placeholder="اسم الطالب" value={studentForm.name}
-            onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })} />
-          <input className={`${inputCls} text-left`} dir="ltr" placeholder="إيميل الدخول" value={studentForm.email}
-            onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })} />
-          <input className={`${inputCls} text-left`} dir="ltr" type="text" placeholder="باسورد الدخول (6 حروف على الأقل)" value={studentForm.password}
-            onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })} />
-          <input className={inputCls} placeholder="اسم ولي الأمر (اختياري)" value={studentForm.parent_name}
-            onChange={(e) => setStudentForm({ ...studentForm, parent_name: e.target.value })} />
-          <input className={`${inputCls} text-left`} dir="ltr" placeholder="موبايل ولي الأمر (اختياري)" value={studentForm.parent_phone}
-            onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })} />
-          <select className={inputCls} value={studentForm.group_id}
-            onChange={(e) => setStudentForm({ ...studentForm, group_id: e.target.value })}>
-            <option value="">الجروب (اختياري دلوقتي)</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
-          </select>
-          <select className={inputCls} value={studentForm.payment_status}
-            onChange={(e) => setStudentForm({ ...studentForm, payment_status: e.target.value as "full" | "partial" })}>
-            <option value="partial">دفع جزئي</option>
-            <option value="full">دفع كامل</option>
-          </select>
-          <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={studentForm.amount_paid}
-            onChange={(e) => setStudentForm({ ...studentForm, amount_paid: e.target.value })} />
-          <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={studentForm.amount_total}
-            onChange={(e) => setStudentForm({ ...studentForm, amount_total: e.target.value })} />
-          <label className="flex items-center gap-2 font-bold text-navy-800">
-            <input type="checkbox" checked={studentForm.show_payment}
-              onChange={(e) => setStudentForm({ ...studentForm, show_payment: e.target.checked })} />
-            إظهار الدفع للطالب
-          </label>
-        </div>
-        <button type="button" className={`${btnCls} mt-4`}
-          disabled={creatingStudent || !studentForm.name.trim() || !studentForm.email.trim() || studentForm.password.length < 6}
-          onClick={() => void (async () => {
-            setCreatingStudent(true);
-            try {
-              const msg = await createStudentAccount({
-                name: studentForm.name, email: studentForm.email, password: studentForm.password,
-                parent_name: studentForm.parent_name, parent_phone: studentForm.parent_phone,
-                group_id: studentForm.group_id, payment_status: studentForm.payment_status,
-                amount_paid: Number(studentForm.amount_paid) || 0,
-                amount_total: Number(studentForm.amount_total) || 0,
-                show_payment: studentForm.show_payment,
-              });
-              // دفع الشهر الحالي يتسجل على طول لو اخترت جروب.
-              if (studentForm.group_id) {
-                const [freshStudents, freshEnrollments] = await Promise.all([
-                  fetchStudents(), fetchAllEnrollments(),
-                ]);
-                const stu = freshStudents.find(
-                  (s) => s.email === studentForm.email.trim().toLowerCase());
-                const enr = freshEnrollments.find(
-                  (e) => e.student_id === stu?.id && e.group_id === studentForm.group_id);
-                if (stu && enr) {
-                  await savePayment({
-                    enrollment_id: enr.id, student_id: stu.id, month,
-                    amount_due: Number(studentForm.amount_total) || 0,
-                    amount_paid: Number(studentForm.amount_paid) || 0,
-                    status: studentForm.payment_status,
+      {/* ---------- مودال الاشتراك في جروب تاني ---------- */}
+      {modal === "enroll" && (
+        <Modal title="🧾 اشتراك طالب في جروب / كورس تاني"
+          hint="بيتضاف بنفس حسابه وباسورده من غير حساب جديد، وله اشتراك ودفع منفصل للجروب ده."
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <select className={inputCls} value={enrollForm.student_id}
+              onChange={(e) => setEnrollForm({ ...enrollForm, student_id: e.target.value })}>
+              <option value="">اختار الطالب</option>
+              {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <select className={inputCls} value={enrollForm.group_id}
+              onChange={(e) => setEnrollForm({ ...enrollForm, group_id: e.target.value })}>
+              <option value="">اختار الجروب</option>
+              {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
+            </select>
+            <select className={inputCls} value={enrollForm.payment_status}
+              onChange={(e) => setEnrollForm({ ...enrollForm, payment_status: e.target.value as "full" | "partial" })}>
+              <option value="partial">دفع جزئي</option>
+              <option value="full">دفع كامل</option>
+            </select>
+            <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={enrollForm.amount_paid}
+              onChange={(e) => setEnrollForm({ ...enrollForm, amount_paid: e.target.value })} />
+            <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={enrollForm.amount_total}
+              onChange={(e) => setEnrollForm({ ...enrollForm, amount_total: e.target.value })} />
+            <label className="flex items-center gap-2 font-bold text-navy-800">
+              <input type="checkbox" checked={enrollForm.show_payment}
+                onChange={(e) => setEnrollForm({ ...enrollForm, show_payment: e.target.checked })} />
+              إظهار الدفع للطالب
+            </label>
+          </div>
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            <button type="button" className={`${btnCls} flex-1`}
+              disabled={!enrollForm.student_id || !enrollForm.group_id}
+              onClick={() => void (async () => {
+                const ok = await act(async () => {
+                  if (enrollments.some((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id)) {
+                    throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. عدّل دفع الشهر من زرار تسجيل / تعديل دفع شهر.");
+                  }
+                  const enrollmentId = await createEnrollment({
+                    student_id: enrollForm.student_id, group_id: enrollForm.group_id,
+                    payment_status: enrollForm.payment_status,
+                    amount_paid: Number(enrollForm.amount_paid) || 0,
+                    amount_total: Number(enrollForm.amount_total) || 0,
+                    show_payment: enrollForm.show_payment,
                   });
-                }
-              }
-              setNotice(msg); setError("");
-              setStudentForm({
-                name: "", email: "", password: "", parent_name: "", parent_phone: "",
-                group_id: "", payment_status: "partial", amount_paid: "", amount_total: "1400", show_payment: true,
-              });
-              await load();
-            } catch (e) {
-              setNotice("");
-              setError(e instanceof Error ? e.message : "حصلت مشكلة، جرب تاني.");
-            } finally { setCreatingStudent(false); }
-          })()}>
-          {creatingStudent ? "بينشئ الحساب…" : "إنشاء حساب الطالب"}
-        </button>
-        <ul className="mt-4 divide-y divide-navy-100/70">
-          {students.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <span className="font-bold text-navy-900">
-                {s.name} <span dir="ltr" className="font-medium text-navy-700/70">{s.email}</span>
-                {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
-                <span className="mt-1 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
-                  🔑 الباسورد:
-                  {passwords[s.id]
-                    ? <>
-                        <span dir="ltr" className="font-extrabold text-navy-900">
-                          {shownPw[s.id] ? passwords[s.id] : "••••••••"}
-                        </span>
-                        <button type="button" className={ghostCls}
-                          onClick={() => setShownPw({ ...shownPw, [s.id]: !shownPw[s.id] })}>
-                          {shownPw[s.id] ? "🙈 اخفي" : "👁️ اظهر"}
-                        </button>
-                        <button type="button" className={ghostCls}
-                          onClick={() => void navigator.clipboard?.writeText(passwords[s.id])}>
-                          📋 نسخ
-                        </button>
-                      </>
-                    : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>
-                        مش متسجل لسه — حدّثه من فورم إنشاء الطالب فوق بنفس الإيميل وهيتسجل
-                      </span>}
-                </span>
-                <span className="mt-1 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
-                  📚 جروباته:
-                  {enrollments.filter((e) => e.student_id === s.id).length === 0
-                    ? "لسه مش مشترك في أي جروب"
-                    : enrollments.filter((e) => e.student_id === s.id).map((e) => (
-                        <span key={e.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
-                          {e.portal_groups?.course} — {e.portal_groups?.name}
-                        </span>
-                      ))}
-                  <button type="button" className={ghostCls}
-                    onClick={() => {
-                      setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
-                      enrollRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }}>
-                    ➕ ضيفه لجروب / كورس تاني
-                  </button>
-                </span>
-              </span>
-              <span className="flex flex-wrap items-center gap-3 font-bold text-navy-800">
-                <label className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={s.show_payment}
-                    onChange={(e) => void act(() => updateStudentVisibility(s.id, { show_payment: e.target.checked }), "اتحدثت إعدادات الظهور")} />
-                  إظهار الدفع
-                </label>
-                <label className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={s.show_attendance}
-                    onChange={(e) => void act(() => updateStudentVisibility(s.id, { show_attendance: e.target.checked }), "اتحدثت إعدادات الظهور")} />
-                  إظهار الحضور
-                </label>
-                <button type="button" className={`${ghostCls} text-red-600`} onClick={() => void act(() => deleteStudent(s.id), "اتمسح الطالب")}>مسح</button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+                  if (enrollmentId) {
+                    await savePayment({
+                      enrollment_id: enrollmentId, student_id: enrollForm.student_id, month,
+                      amount_due: Number(enrollForm.amount_total) || 0,
+                      amount_paid: Number(enrollForm.amount_paid) || 0,
+                      status: enrollForm.payment_status,
+                    });
+                  }
+                }, "اتسجل الاشتراك ودفع الشهر ✅");
+                if (ok) setModal(null);
+              })()}>
+              💾 ضيف الطالب للجروب وسجل دفع الشهر
+            </button>
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
 
-      {/* ---------- الاشتراكات والدفع الشهري ---------- */}
-      <section ref={enrollRef} className={cardCls}>
-        <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع الشهري</h2>
-        <p className="mt-1 font-medium text-navy-700/85">
-          من هنا تضيف طالب موجود أصلًا لجروب أو كورس تاني بنفس حسابه وباسورده،
-          من غير ما تعمل حساب جديد. وكل شهر له دفع لوحده لكل اشتراك، وأول ما شهر
-          جديد يبدأ هتلاقي تنبيه فوق بأسماء اللي لسه ما اتسجلش دفعهم.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <select className={inputCls} value={enrollForm.student_id}
-            onChange={(e) => setEnrollForm({ ...enrollForm, student_id: e.target.value })}>
-            <option value="">اختار الطالب</option>
-            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          <select className={inputCls} value={enrollForm.group_id}
-            onChange={(e) => setEnrollForm({ ...enrollForm, group_id: e.target.value })}>
-            <option value="">اختار الجروب</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
-          </select>
-          <select className={inputCls} value={enrollForm.payment_status}
-            onChange={(e) => setEnrollForm({ ...enrollForm, payment_status: e.target.value as "full" | "partial" })}>
-            <option value="partial">دفع جزئي</option>
-            <option value="full">دفع كامل</option>
-          </select>
-          <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={enrollForm.amount_paid}
-            onChange={(e) => setEnrollForm({ ...enrollForm, amount_paid: e.target.value })} />
-          <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={enrollForm.amount_total}
-            onChange={(e) => setEnrollForm({ ...enrollForm, amount_total: e.target.value })} />
-          <label className="flex items-center gap-2 font-bold text-navy-800">
-            <input type="checkbox" checked={enrollForm.show_payment}
-              onChange={(e) => setEnrollForm({ ...enrollForm, show_payment: e.target.checked })} />
-            إظهار الدفع للطالب
-          </label>
-        </div>
-        <button type="button" className={`${btnCls} mt-4`} disabled={!enrollForm.student_id || !enrollForm.group_id}
-          onClick={() => void act(async () => {
-            if (enrollments.some((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id)) {
-              throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. عدّل دفع الشهر من قسم تسجيل / تعديل دفع شهر تحت.");
-            }
-            const enrollmentId = await createEnrollment({
-              student_id: enrollForm.student_id, group_id: enrollForm.group_id,
-              payment_status: enrollForm.payment_status,
-              amount_paid: Number(enrollForm.amount_paid) || 0,
-              amount_total: Number(enrollForm.amount_total) || 0,
-              show_payment: enrollForm.show_payment,
-            });
-            if (enrollmentId) {
-              await savePayment({
-                enrollment_id: enrollmentId, student_id: enrollForm.student_id, month,
-                amount_due: Number(enrollForm.amount_total) || 0,
-                amount_paid: Number(enrollForm.amount_paid) || 0,
-                status: enrollForm.payment_status,
-              });
-            }
-          }, "اتسجل الاشتراك ودفع الشهر ✅")}>
-          ضيف الطالب للجروب وسجل دفع الشهر
-        </button>
-
-        <h3 className="mt-8 text-lg font-extrabold text-navy-900">💰 تسجيل / تعديل دفع شهر</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <select className={inputCls} value={payForm.enrollment_id}
-            onChange={(e) => {
-              const enr = enrollments.find((x) => x.id === e.target.value);
-              const existing = e.target.value ? paymentOf(e.target.value, payForm.month) : undefined;
-              setPayForm({
-                ...payForm, enrollment_id: e.target.value,
-                amount_due: String(existing?.amount_due ?? enr?.amount_total ?? 1400),
-                amount_paid: String(existing?.amount_paid ?? ""),
-                status: existing?.status ?? "partial",
-                note: existing?.note ?? "",
-              });
-            }}>
-            <option value="">اختار الطالب والجروب</option>
-            {enrollments.map((e) => (
-              <option key={e.id} value={e.id}>
-                {(e.profiles?.name || studentName(e.student_id))} — {e.portal_groups?.name}
-              </option>
-            ))}
-          </select>
-          <input className={inputCls} type="month" value={payForm.month}
-            onChange={(e) => {
-              const existing = payForm.enrollment_id ? paymentOf(payForm.enrollment_id, e.target.value) : undefined;
-              setPayForm({
-                ...payForm, month: e.target.value,
-                amount_due: String(existing?.amount_due ?? payForm.amount_due),
-                amount_paid: String(existing?.amount_paid ?? ""),
-                status: existing?.status ?? "unpaid",
-                note: existing?.note ?? "",
-              });
-            }} />
-          <select className={inputCls} value={payForm.status}
-            onChange={(e) => setPayForm({ ...payForm, status: e.target.value as Payment["status"] })}>
-            <option value="full">دفع كامل</option>
-            <option value="partial">دفع جزئي</option>
-            <option value="unpaid">لسه ما دفعش</option>
-          </select>
-          <input className={inputCls} type="number" placeholder="المستحق (ج.م)" value={payForm.amount_due}
-            onChange={(e) => setPayForm({ ...payForm, amount_due: e.target.value })} />
-          <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={payForm.amount_paid}
-            onChange={(e) => setPayForm({ ...payForm, amount_paid: e.target.value })} />
-          <input className={inputCls} placeholder="ملحوظة (اختياري)" value={payForm.note}
-            onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} />
-        </div>
-        <button type="button" className={`${btnCls} mt-4`} disabled={!payForm.enrollment_id || !payForm.month}
-          onClick={() => void act(async () => {
-            const enr = enrollments.find((e) => e.id === payForm.enrollment_id);
-            if (!enr) throw new Error("no-enrollment");
-            await savePayment({
-              enrollment_id: enr.id, student_id: enr.student_id, month: payForm.month,
-              amount_due: Number(payForm.amount_due) || 0,
-              amount_paid: Number(payForm.amount_paid) || 0,
-              status: payForm.status, note: payForm.note,
-            });
-          }, "اتحفظ دفع الشهر ✅")}>
-          احفظ دفع الشهر
-        </button>
-
-        <ul className="mt-6 divide-y divide-navy-100/70">
-          {enrollments.map((e) => {
-            const cur = paymentOf(e.id, month);
-            const history = payments.filter((p) => p.enrollment_id === e.id);
-            return (
-              <li key={e.id} className="py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-navy-900">
-                    {e.profiles?.name || studentName(e.student_id)}
-                    <span className="font-medium text-navy-700/70"> — {e.portal_groups?.name} · {e.portal_groups?.course}</span>
-                    <span className="ms-2 font-medium text-navy-700/70">دفع {monthLabel}:</span>
-                    {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
-                      : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
-                  </span>
-                  <span className="flex flex-wrap gap-2">
-                    <button type="button" className={ghostCls}
-                      onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
-                      {e.show_payment ? "اخفي الدفع عن الطالب" : "اظهر الدفع للطالب"}
-                    </button>
-                    <button type="button" className={`${ghostCls} text-red-600`}
-                      onClick={() => void act(() => deleteEnrollment(e.id), "اتمسح الاشتراك")}>مسح الاشتراك</button>
-                  </span>
-                </div>
-                {history.length > 0 && (
-                  <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-medium text-navy-700/85">
-                    {history.map((p) => (
-                      <span key={p.id} className="inline-flex items-center">
-                        <span dir="ltr">{p.month}</span>:{payChip(p.status, p.amount_paid, p.amount_due)}
-                        <button type="button" className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
-                          onClick={() => void act(() => deletePayment(p.id), "اتمسح دفع الشهر")}>✕</button>
-                      </span>
-                    ))}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      </>)}
+      {/* ---------- مودال دفع شهر ---------- */}
+      {modal === "payment" && (
+        <Modal title="💰 تسجيل / تعديل دفع شهر"
+          hint="اختار الطالب والجروب والشهر — لو الدفع متسجل قبل كده هيظهر وتقدر تعدّله."
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <select className={inputCls} value={payForm.enrollment_id}
+              onChange={(e) => {
+                const enr = enrollments.find((x) => x.id === e.target.value);
+                const existing = e.target.value ? paymentOf(e.target.value, payForm.month) : undefined;
+                setPayForm({
+                  ...payForm, enrollment_id: e.target.value,
+                  amount_due: String(existing?.amount_due ?? enr?.amount_total ?? 1400),
+                  amount_paid: String(existing?.amount_paid ?? ""),
+                  status: existing?.status ?? "partial",
+                  note: existing?.note ?? "",
+                });
+              }}>
+              <option value="">اختار الطالب والجروب</option>
+              {enrollments.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {(e.profiles?.name || studentName(e.student_id))} — {e.portal_groups?.name}
+                </option>
+              ))}
+            </select>
+            <input className={inputCls} type="month" value={payForm.month}
+              onChange={(e) => {
+                const existing = payForm.enrollment_id ? paymentOf(payForm.enrollment_id, e.target.value) : undefined;
+                setPayForm({
+                  ...payForm, month: e.target.value,
+                  amount_due: String(existing?.amount_due ?? payForm.amount_due),
+                  amount_paid: String(existing?.amount_paid ?? ""),
+                  status: existing?.status ?? "unpaid",
+                  note: existing?.note ?? "",
+                });
+              }} />
+            <select className={inputCls} value={payForm.status}
+              onChange={(e) => setPayForm({ ...payForm, status: e.target.value as Payment["status"] })}>
+              <option value="full">دفع كامل</option>
+              <option value="partial">دفع جزئي</option>
+              <option value="unpaid">لسه ما دفعش</option>
+            </select>
+            <input className={inputCls} type="number" placeholder="المستحق (ج.م)" value={payForm.amount_due}
+              onChange={(e) => setPayForm({ ...payForm, amount_due: e.target.value })} />
+            <input className={inputCls} type="number" placeholder="المدفوع (ج.م)" value={payForm.amount_paid}
+              onChange={(e) => setPayForm({ ...payForm, amount_paid: e.target.value })} />
+            <input className={inputCls} placeholder="ملحوظة (اختياري)" value={payForm.note}
+              onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} />
+          </div>
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            <button type="button" className={`${btnCls} flex-1`}
+              disabled={!payForm.enrollment_id || !payForm.month}
+              onClick={() => void (async () => {
+                const ok = await act(async () => {
+                  const enr = enrollments.find((e) => e.id === payForm.enrollment_id);
+                  if (!enr) throw new Error("no-enrollment");
+                  await savePayment({
+                    enrollment_id: enr.id, student_id: enr.student_id, month: payForm.month,
+                    amount_due: Number(payForm.amount_due) || 0,
+                    amount_paid: Number(payForm.amount_paid) || 0,
+                    status: payForm.status, note: payForm.note,
+                  });
+                }, "اتحفظ دفع الشهر ✅");
+                if (ok) setModal(null);
+              })()}>
+              💾 احفظ دفع الشهر
+            </button>
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
