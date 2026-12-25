@@ -260,7 +260,7 @@ export default function PortalPage() {
             </>
           )}
 
-          <h2 className="mt-10 text-2xl font-extrabold text-navy-900">✉️ رسائل مدرسي</h2>
+          <h2 className="mt-10 text-2xl font-extrabold text-navy-900">✉️ رسائل إلى المدرس</h2>
           <div className={`${cardCls} mt-4`}>
             {enrollments.filter((e) => e.portal_groups?.teacher_id).length === 0 ? (
               <p className="font-medium text-navy-700/85">
