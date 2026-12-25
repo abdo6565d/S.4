@@ -51,9 +51,9 @@ export function CourseCard({ course, index = 0 }: { course: Course; index?: numb
         </h3>
         <p className="mt-0.5 text-[13px] font-medium text-navy-700/60">{course.levels.length} {t.courses.levels}</p>
         <p className="mt-1 text-sm text-navy-700/85">{t.courses.ages} {course.ages} · {lang === "ar" ? course.tagline_ar : course.tagline}</p>
-        <p className="mt-2.5 font-extrabold text-navy-900">🏷 <PriceLabel /></p>
+        <p className="mb-4 mt-2.5 font-extrabold text-navy-900">🏷 <PriceLabel /></p>
         <Link href={`/courses/${course.slug}`}
-          className={`mt-4 rounded-full py-3 text-center font-bold text-white transition ${BUTTON[course.slug] ?? "bg-navy-900 hover:bg-brand-500"}`}>
+          className={`mt-auto rounded-full py-3 text-center font-bold text-white transition ${BUTTON[course.slug] ?? "bg-navy-900 hover:bg-brand-500"}`}>
           {t.courses.viewLevels} <span aria-hidden>→</span>
         </Link>
       </div>

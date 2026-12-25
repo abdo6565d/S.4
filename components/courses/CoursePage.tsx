@@ -157,7 +157,6 @@ export default function CoursePage({ slug }: { slug: string }) {
               <div className={`relative z-10 grid gap-5 sm:grid-cols-2 ${course.levels.length <= 5 ? "lg:grid-cols-3 2xl:grid-cols-5" : "lg:grid-cols-3"}`}>
                 {shownLevels.map(({ level, i }, shownIdx) => {
                   const photo = levelPhoto(course.slug, i);
-                  const last = shownIdx === shownLevels.length - 1;
                   return (
                     <ScrollReveal key={`${level.title}-${i}`} delay={(i % 5) * 0.08}>
                       <article className="group card-demo relative flex h-full flex-col overflow-hidden rounded-[1.4rem] bg-white ring-1 ring-navy-100/60 transition hover:-translate-y-2 hover:shadow-glow">
@@ -178,9 +177,7 @@ export default function CoursePage({ slug }: { slug: string }) {
                           <p className="font-bold leading-relaxed text-navy-900">{lang === "ar" && level.final_project_ar ? level.final_project_ar : level.final_project}</p>
                           <p className="peach mt-4 rounded-xl py-2.5 text-center text-[17px] font-extrabold text-navy-900"><PriceLabel /></p>
                           <Link href={`/booking?course=${course.slug}&level=${encodeURIComponent(level.title)}`}
-                            className={`mt-3 rounded-full py-2.5 text-center font-bold transition ${last
-                              ? "bg-brand-500 text-white shadow-glow hover:bg-brand-600"
-                              : "border-2 border-brand-500 text-brand-600 hover:bg-brand-500 hover:text-white"}`}>
+                            className="mt-3 rounded-full border-2 border-brand-500 py-2.5 text-center font-bold text-brand-600 transition hover:bg-brand-500 hover:text-white">
                             {t.courses.bookThisLevel} →
                           </Link>
                         </div>
