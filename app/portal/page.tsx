@@ -1,8 +1,9 @@
 "use client";
 /**
- * بورتال الطلاب — رابط مخفي (/portal) مش مربوط في الهيدر.
- * الطالب يسجل دخوله ويشوف كورساته وجروباته والدفع والحضور،
- * ويقدر يبعت رسالة للأدمن. قراءة بس، ما يقدرش يغير بياناته.
+ * بورتال Mindivora — رابط مخفي (/portal) مش مربوط في الهيدر.
+ * عند الدخول يختار: طالب ولا مدرس (Radio Button).
+ * الطالب يشوف كورساته والدفع والحضور ويراسل مدرس جروبه (قراءة بس).
+ * المدرس يشوف جروباته وطلابه ويعلّم الحضور ويرد على الرسائل.
  */
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
@@ -11,9 +12,11 @@ import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
   fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
+  fetchMyMessages, fetchProfilesByIds,
   currentMonth, formatTime, groupSchedule,
-  type Profile, type Enrollment, type AttendanceRow, type Payment,
+  type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
 } from "@/lib/supabase/portal";
+import TeacherPortal from "@/components/portal/TeacherPortal";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -29,23 +32,42 @@ export default function PortalPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
+  const [accountType, setAccountType] = useState<"student" | "teacher">("student");
+  const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [teachersById, setTeachersById] = useState<Record<string, Profile>>({});
+  const [recipientGroup, setRecipientGroup] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (expected?: "student" | "teacher") => {
     setState("loading"); setError("");
     try {
       const p = await fetchMyProfile();
       if (!p) {
         setState("error");
-        setError("حسابك لسه مش مربوط ببيانات طالب. كلم الإدارة تتأكد إن إيميلك مسجل عندها بنفس الإيميل ده.");
+        setError("حسابك لسه مش مربوط ببيانات عندنا. كلم الإدارة تتأكد إن إيميلك مسجل عندها بنفس الإيميل ده.");
+        return;
+      }
+      if (expected && (p.role === "student" || p.role === "teacher") && p.role !== expected) {
+        await portalSignOut();
+        setProfile(null);
+        setState("error");
+        setError(p.role === "teacher"
+          ? "الحساب ده حساب مدرس، اختار «مدرس» فوق وسجل دخولك تاني."
+          : "الحساب ده حساب طالب، اختار «طالب» فوق وسجل دخولك تاني.");
         return;
       }
       setProfile(p);
       if (p.role === "student") {
-        const [enr, att, pay] = await Promise.all([
+        const [enr, att, pay, msgs] = await Promise.all([
           fetchMyEnrollments(), fetchMyAttendance(),
           fetchMyPayments().catch(() => [] as Payment[]),
+          fetchMyMessages().catch(() => [] as PortalMessage[]),
         ]);
-        setEnrollments(enr); setAttendance(att); setPayments(pay);
+        setEnrollments(enr); setAttendance(att); setPayments(pay); setMessages(msgs);
+        const teacherIds = enr.map((e) => e.portal_groups?.teacher_id ?? "").filter(Boolean);
+        const teacherProfiles = await fetchProfilesByIds(teacherIds).catch(() => [] as Profile[]);
+        setTeachersById(Object.fromEntries(teacherProfiles.map((t) => [t.id, t])));
+        const firstWithTeacher = enr.find((e) => e.portal_groups?.teacher_id);
+        if (firstWithTeacher) setRecipientGroup(firstWithTeacher.group_id);
       }
       setState("idle");
     } catch {
@@ -62,7 +84,7 @@ export default function PortalPage() {
 
   async function login() {
     setState("loading"); setError("");
-    try { await portalSignIn(email, password); await load(); }
+    try { await portalSignIn(email, password); await load(accountType); }
     catch (e) {
       setState("error");
       const msg = e instanceof Error ? e.message.toLowerCase() : "";
@@ -74,9 +96,12 @@ export default function PortalPage() {
 
   async function send() {
     if (!profile || !message.trim()) return;
+    const target = enrollments.find((e) => e.group_id === recipientGroup);
+    const teacherId = target?.portal_groups?.teacher_id ?? null;
     try {
-      await sendPortalMessage(profile.id, message.trim());
+      await sendPortalMessage(profile.id, message.trim(), teacherId, target?.group_id ?? null);
       setMessage(""); setSent(true);
+      setMessages(await fetchMyMessages().catch(() => messages));
     } catch { setError("الرسالة ما اتبعتتش، جرب تاني."); }
   }
 
@@ -87,10 +112,29 @@ export default function PortalPage() {
           <div className="flex justify-center">
             <Image src={asset("/logo/mindivora-logo.png")} alt="Mindivora" width={170} height={102} className="h-16 w-auto" priority />
           </div>
-          <h1 className="mt-4 text-center text-2xl font-extrabold text-navy-900">🎓 بورتال الطلاب</h1>
+          <h1 className="mt-4 text-center text-2xl font-extrabold text-navy-900">🎓 بورتال Mindivora</h1>
           <p className="mt-2 text-center font-medium text-navy-700/85">
-            سجل دخولك بالإيميل والباسورد اللي الإدارة بعتتهملك.
+            أنت طالب ولا مدرس؟ اختار وسجل دخولك بالإيميل والباسورد اللي الإدارة بعتتهملك.
           </p>
+          <div className="mt-5 grid grid-cols-2 gap-2" role="radiogroup" aria-label="نوع الحساب">
+            {([
+              { value: "student", label: "🎓 طالب" },
+              { value: "teacher", label: "👨‍🏫 مدرس" },
+            ] as const).map((opt) => (
+              <label key={opt.value}
+                className={`flex cursor-pointer items-center justify-center gap-2 rounded-full py-3 font-extrabold ring-1 transition ${
+                  accountType === opt.value
+                    ? "bg-brand-500 text-white shadow-glow ring-brand-500"
+                    : "bg-white text-navy-800 ring-navy-100 hover:ring-brand-400"
+                }`}>
+                <input type="radio" name="account-type" value={opt.value}
+                  checked={accountType === opt.value}
+                  onChange={() => setAccountType(opt.value)}
+                  className="h-4 w-4 accent-current" />
+                {opt.label}
+              </label>
+            ))}
+          </div>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
             placeholder="الإيميل" dir="ltr" className={`${inputCls} mt-5 text-left`} />
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
@@ -120,7 +164,9 @@ export default function PortalPage() {
         </button>
       </div>
 
-      {profile.role === "admin" ? (
+      {profile.role === "teacher" ? (
+        <div className="mt-6"><TeacherPortal profile={profile} /></div>
+      ) : profile.role === "admin" ? (
         <div className={`${cardCls} mt-6`}>
           <p className="font-bold text-navy-800">أنت مسجل كأدمن. إدارة الطلاب والجروبات من صفحة الأدمن.</p>
           <a href="/admin/bookings/" className="mt-3 inline-block rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white">
@@ -214,17 +260,60 @@ export default function PortalPage() {
             </>
           )}
 
-          <h2 className="mt-10 text-2xl font-extrabold text-navy-900">✉️ ابعت رسالة للإدارة</h2>
+          <h2 className="mt-10 text-2xl font-extrabold text-navy-900">✉️ رسائل مدرسي</h2>
           <div className={`${cardCls} mt-4`}>
-            <textarea value={message} onChange={(e) => { setMessage(e.target.value); setSent(false); }}
-              rows={4} placeholder="عندك مشكلة أو طلب؟ اكتبه هنا…"
-              className={`${inputCls} resize-none`} />
-            {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
-            {sent && <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">وصلت رسالتك للإدارة ✅</p>}
-            <button disabled={!message.trim()} onClick={() => void send()}
-              className="mt-4 rounded-full bg-brand-500 px-8 py-3.5 text-lg font-extrabold text-white shadow-glow transition hover:bg-brand-600 disabled:opacity-50">
-              ابعت
-            </button>
+            {enrollments.filter((e) => e.portal_groups?.teacher_id).length === 0 ? (
+              <p className="font-medium text-navy-700/85">
+                لسه ما فيش مدرس متعين على جروبك، فالرسائل مش شغالة دلوقتي. كلم الإدارة لو محتاج حاجة ضرورية.
+              </p>
+            ) : (
+              <>
+                <label className="font-extrabold text-navy-900">ابعت لمدرس:</label>
+                <select value={recipientGroup} onChange={(e) => { setRecipientGroup(e.target.value); setSent(false); }}
+                  className={`${inputCls} mt-2`}>
+                  {enrollments.filter((e) => e.portal_groups?.teacher_id).map((e) => (
+                    <option key={e.id} value={e.group_id}>
+                      {teachersById[e.portal_groups!.teacher_id!]?.name || "مدرس الجروب"}
+                      {" — "}{e.portal_groups?.course} · {e.portal_groups?.name}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const target = enrollments.find((e) => e.group_id === recipientGroup);
+                  const teacherId = target?.portal_groups?.teacher_id;
+                  const thread = messages.filter((m) => m.teacher_id === teacherId);
+                  return thread.length > 0 ? (
+                    <ul className="mt-4 space-y-2">
+                      {thread.map((m) => (
+                        <li key={m.id}
+                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 font-medium ${
+                            m.sender_role === "teacher"
+                              ? "bg-brand-50 text-navy-900 ring-1 ring-brand-100"
+                              : "ms-auto bg-brand-500 text-white"
+                          }`}>
+                          <span className="block text-xs font-bold opacity-75">
+                            {m.sender_role === "teacher"
+                              ? (teacherId ? teachersById[teacherId]?.name || "المدرس" : "المدرس")
+                              : "أنت"}
+                            {" · "}{new Date(m.created_at).toLocaleString("ar-EG")}
+                          </span>
+                          {m.body}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null;
+                })()}
+                <textarea value={message} onChange={(e) => { setMessage(e.target.value); setSent(false); }}
+                  rows={4} placeholder="عندك سؤال أو مشكلة؟ اكتبها لمدرسك هنا…"
+                  className={`${inputCls} mt-4 resize-none`} />
+                {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+                {sent && <p className="mt-3 rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">وصلت رسالتك لمدرسك ✅</p>}
+                <button disabled={!message.trim()} onClick={() => void send()}
+                  className="mt-4 rounded-full bg-brand-500 px-8 py-3.5 text-lg font-extrabold text-white shadow-glow transition hover:bg-brand-600 disabled:opacity-50">
+                  ابعت
+                </button>
+              </>
+            )}
           </div>
         </>
       )}

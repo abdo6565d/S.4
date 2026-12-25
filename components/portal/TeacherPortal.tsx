@@ -1,0 +1,287 @@
+"use client";
+/**
+ * بورتال المدرس: جروباته المتعينة له وطلابها، تعليم الحضور والغياب
+ * لكل سيشن، ورسائل طلابه والرد عليها. ما يشوفش دفع ولا حجوزات
+ * ولا جروبات مش بتاعته (RLS في Supabase بيقصر كل حاجة على جروباته).
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  fetchTeacherGroups, fetchTeacherEnrollments, fetchTeacherAttendance,
+  fetchTeacherMessages, markAttendanceBulk, replyAsTeacher, markMessageRead,
+  formatTime, groupSchedule,
+  type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
+} from "@/lib/supabase/portal";
+
+const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
+const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
+const btnCls = "rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50";
+const ghostCls = "rounded-full bg-white px-4 py-2 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
+
+export default function TeacherPortal({ profile }: { profile: Profile }) {
+  const [groups, setGroups] = useState<PortalGroup[]>([]);
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
+  const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [attGroup, setAttGroup] = useState("");
+  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attMarks, setAttMarks] = useState<Record<string, boolean>>({});
+  const [savingAtt, setSavingAtt] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    const [g, e, a, m] = await Promise.allSettled([
+      fetchTeacherGroups(), fetchTeacherEnrollments(),
+      fetchTeacherAttendance(), fetchTeacherMessages(),
+    ]);
+    if (g.status === "fulfilled") setGroups(g.value);
+    if (e.status === "fulfilled") setEnrollments(e.value);
+    if (a.status === "fulfilled") setAttendance(a.value);
+    if (m.status === "fulfilled") setMessages(m.value);
+    setError([g, e].some((r) => r.status === "rejected")
+      ? "في بيانات مش قادر أجيبها. جرب تاني، ولو المشكلة فضلت كلم الإدارة."
+      : "");
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const studentsOf = useCallback(
+    (groupId: string) => enrollments.filter((e) => e.group_id === groupId),
+    [enrollments],
+  );
+  const studentName = (id: string) =>
+    enrollments.find((e) => e.student_id === id)?.profiles?.name || "طالب";
+
+  const attEnrollments = useMemo(() => studentsOf(attGroup), [studentsOf, attGroup]);
+  useEffect(() => {
+    const marks: Record<string, boolean> = {};
+    for (const e of attEnrollments) {
+      const existing = attendance.find(
+        (a) => a.enrollment_id === e.id && a.session_date === attDate);
+      marks[e.id] = existing ? existing.present : true;
+    }
+    setAttMarks(marks);
+  }, [attGroup, attDate, attendance, attEnrollments]);
+
+  // سيشنز الشهر الحالي اللي علّمها (جروب + تاريخ).
+  const month = new Date().toISOString().slice(0, 7);
+  const sessionsThisMonth = useMemo(() => {
+    const groupOf = new Map(enrollments.map((e) => [e.id, e.group_id]));
+    const seen = new Set<string>();
+    for (const a of attendance) {
+      if (!a.session_date.startsWith(month)) continue;
+      const gid = groupOf.get(a.enrollment_id);
+      if (gid) seen.add(`${gid}|${a.session_date}`);
+    }
+    return seen.size;
+  }, [attendance, enrollments, month]);
+
+  const unread = messages.filter((m) => m.sender_role !== "teacher" && !m.is_read).length;
+  // الرسائل متجمعة بالطالب: خيط واحد لكل طالب.
+  const threads = useMemo(() => {
+    const byStudent = new Map<string, PortalMessage[]>();
+    for (const m of [...messages].reverse()) {
+      const list = byStudent.get(m.student_id) ?? [];
+      list.push(m);
+      byStudent.set(m.student_id, list);
+    }
+    return [...byStudent.entries()];
+  }, [messages]);
+
+  async function act(fn: () => Promise<void>, ok: string) {
+    try { await fn(); setNotice(ok); setError(""); await load(); }
+    catch {
+      setNotice("");
+      setError("حصلت مشكلة والحفظ ما تمش. جرب تاني، ولو فضلت كلم الإدارة.");
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+      {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className={cardCls}>
+          <p className="text-3xl">👥</p>
+          <p className="mt-2 text-3xl font-extrabold text-navy-900">{groups.length}</p>
+          <p className="font-extrabold text-navy-800">جروب مسؤول عنه</p>
+        </div>
+        <div className={cardCls}>
+          <p className="text-3xl">🎓</p>
+          <p className="mt-2 text-3xl font-extrabold text-navy-900">
+            {new Set(enrollments.map((e) => e.student_id)).size}
+          </p>
+          <p className="font-extrabold text-navy-800">طالب في جروباتك</p>
+        </div>
+        <div className={cardCls}>
+          <p className="text-3xl">✅</p>
+          <p className="mt-2 text-3xl font-extrabold text-navy-900">{sessionsThisMonth}</p>
+          <p className="font-extrabold text-navy-800">سيشن علّمت حضورها الشهر ده</p>
+        </div>
+      </div>
+
+      {/* ---------- جروباتي وطلابها ---------- */}
+      <section className={cardCls}>
+        <h2 className="text-xl font-extrabold text-navy-900">👥 جروباتي</h2>
+        {groups.length === 0 && (
+          <p className="mt-3 font-medium text-navy-700/85">
+            لسه ما فيش جروبات متعينة ليك. كلم الإدارة تعيّنك على جروباتك.
+          </p>
+        )}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {groups.map((g) => (
+            <div key={g.id} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+              <p className="text-lg font-extrabold text-navy-900">{g.course}</p>
+              <p className="font-bold text-brand-600">{g.level} · {g.name}</p>
+              <p className="mt-2 font-medium text-navy-800">
+                📅 {groupSchedule(g).map((s) => `${s.day} ${formatTime(s.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
+              </p>
+              <p className="mt-2 font-medium text-navy-800">
+                🎓 الطلاب: {studentsOf(g.id).length === 0
+                  ? "لسه ما فيش طلاب"
+                  : studentsOf(g.id).map((e) => e.profiles?.name || "طالب").join("، ")}
+              </p>
+              {g.session_link && (
+                <a href={g.session_link} target="_blank" rel="noreferrer"
+                  className="mt-4 block rounded-full bg-brand-500 py-3 text-center font-extrabold text-white shadow-glow transition hover:bg-brand-600">
+                  🎟️ ادخل الجلسة
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ---------- الحضور والغياب ---------- */}
+      <section className={cardCls}>
+        <h2 className="text-xl font-extrabold text-navy-900">✅ الحضور والغياب</h2>
+        <p className="mt-1 font-medium text-navy-700/85">
+          اختار الجروب وتاريخ السيشن، علم على كل طالب حاضر ولا غايب، واحفظهم كلهم مرة واحدة.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <select className={inputCls} value={attGroup} onChange={(e) => setAttGroup(e.target.value)}>
+            <option value="">اختار الجروب</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
+          </select>
+          <input className={inputCls} type="date" value={attDate}
+            onChange={(e) => setAttDate(e.target.value)} />
+        </div>
+        {attGroup && (
+          attEnrollments.length === 0
+            ? <p className="mt-4 font-medium text-navy-700/85">الجروب ده لسه ما فيهوش طلاب.</p>
+            : (
+              <>
+                <ul className="mt-4 divide-y divide-navy-100/70">
+                  {attEnrollments.map((e) => {
+                    const present = attMarks[e.id] ?? true;
+                    return (
+                      <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                        <span className="font-bold text-navy-900">{e.profiles?.name || "طالب"}</span>
+                        <span className="flex gap-2">
+                          <button type="button"
+                            className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${present ? "bg-emerald-500 text-white ring-emerald-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-emerald-400"}`}
+                            onClick={() => setAttMarks({ ...attMarks, [e.id]: true })}>
+                            حاضر ✅
+                          </button>
+                          <button type="button"
+                            className={`rounded-full px-5 py-2 font-extrabold ring-1 transition ${!present ? "bg-red-500 text-white ring-red-500" : "bg-white text-navy-700 ring-navy-100 hover:ring-red-400"}`}
+                            onClick={() => setAttMarks({ ...attMarks, [e.id]: false })}>
+                            غايب ❌
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button type="button" className={`${btnCls} mt-4`} disabled={!attDate || savingAtt}
+                  onClick={() => void (async () => {
+                    setSavingAtt(true);
+                    await act(async () => {
+                      await markAttendanceBulk(attEnrollments.map((e) => ({
+                        enrollment_id: e.id, student_id: e.student_id,
+                        session_date: attDate, present: attMarks[e.id] ?? true,
+                        teacher_id: profile.id,
+                      })));
+                    }, "اتحفظ حضور الجروب كله ✅");
+                    setSavingAtt(false);
+                  })()}>
+                  {savingAtt ? "بيحفظ…" : "احفظ حضور الجروب كله"}
+                </button>
+              </>
+            )
+        )}
+      </section>
+
+      {/* ---------- رسائل الطلاب ---------- */}
+      <section className={cardCls}>
+        <h2 className="text-xl font-extrabold text-navy-900">
+          ✉️ رسائل طلابي
+          {unread > 0 && <span className="ms-2 rounded-full bg-brand-500 px-3 py-1 text-sm font-extrabold text-white">{unread} جديدة</span>}
+        </h2>
+        {threads.length === 0 && (
+          <p className="mt-3 font-medium text-navy-700/85">ما فيش رسائل من طلابك لسه.</p>
+        )}
+        <div className="mt-4 space-y-4">
+          {threads.map(([studentId, list]) => {
+            const groupId = list.find((m) => m.group_id)?.group_id
+              ?? enrollments.find((e) => e.student_id === studentId)?.group_id ?? null;
+            return (
+              <div key={studentId} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+                <p className="font-extrabold text-navy-900">🎓 {studentName(studentId)}</p>
+                <ul className="mt-3 space-y-2">
+                  {list.map((m) => (
+                    <li key={m.id}
+                      className={`max-w-[85%] rounded-2xl px-4 py-2.5 font-medium ${
+                        m.sender_role === "teacher"
+                          ? "ms-auto bg-brand-500 text-white"
+                          : m.is_read ? "bg-white text-navy-800 ring-1 ring-navy-100/70" : "bg-brand-50 text-navy-900 ring-1 ring-brand-100"
+                      }`}>
+                      <span className="block text-xs font-bold opacity-75">
+                        {m.sender_role === "teacher" ? "أنت" : studentName(studentId)}
+                        {" · "}{new Date(m.created_at).toLocaleString("ar-EG")}
+                      </span>
+                      {m.body}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input className={`${inputCls} !w-auto min-w-56 flex-1`}
+                    placeholder={`رد على ${studentName(studentId)}…`}
+                    value={replyDrafts[studentId] ?? ""}
+                    onChange={(e) => setReplyDrafts({ ...replyDrafts, [studentId]: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        (e.currentTarget.nextElementSibling as HTMLButtonElement | null)?.click();
+                      }
+                    }} />
+                  <button type="button" className={btnCls}
+                    disabled={!(replyDrafts[studentId] ?? "").trim()}
+                    onClick={() => void act(async () => {
+                      await replyAsTeacher({
+                        student_id: studentId, teacher_id: profile.id,
+                        group_id: groupId, body: (replyDrafts[studentId] ?? "").trim(),
+                      });
+                      setReplyDrafts({ ...replyDrafts, [studentId]: "" });
+                    }, "اتبعث الرد ✅")}>
+                    ابعت الرد
+                  </button>
+                  {list.some((m) => m.sender_role !== "teacher" && !m.is_read) && (
+                    <button type="button" className={ghostCls}
+                      onClick={() => void act(async () => {
+                        await Promise.all(list
+                          .filter((m) => m.sender_role !== "teacher" && !m.is_read)
+                          .map((m) => markMessageRead(m.id)));
+                      }, "اتعلمت الرسائل كمقروءة")}>
+                      علمها كمقروءة
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

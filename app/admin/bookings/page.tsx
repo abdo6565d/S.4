@@ -1,6 +1,8 @@
 "use client";
 /**
- * صفحة الأدمن (حجوزات + مشاريع طلابنا) — النسخة الخفيفة.
+ * داشبورد الأدمن — Sidebar بفئات: وارد (الحجوزات)، الموقع (مشاريع
+ * طلابنا)، التشغيل (نظرة عامة، الطلاب والجروبات والاشتراكات، المدرسين).
+ * الحضور ورسائل الطلاب عند المدرس في بورتاله، مش هنا.
  *
  * وضعين للدخول:
  * 1) Supabase متظبط: تسجيل دخول بالإيميل والباسورد (حساب الأدمن اللي
@@ -41,7 +43,7 @@ export default function AdminBookingsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("الكل");
   const [courseFilter, setCourseFilter] = useState("الكل");
-  const [tab, setTab] = useState<"bookings" | "projects" | "portal">("bookings");
+  const [tab, setTab] = useState<"overview" | "bookings" | "projects" | "operations" | "teachers">("overview");
 
   const load = useCallback(async (tok: string) => {
     setState("loading"); setError("");
@@ -174,40 +176,86 @@ export default function AdminBookingsPage() {
     );
   }
 
-  return (
-    <main dir="rtl" className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-extrabold text-navy-900">
-          📋 الحجوزات <span className="text-lg font-bold text-navy-700/70">({bookings.length})</span>
-          {newCount > 0 && <span className="ms-2 rounded-full bg-brand-500 px-3 py-1 text-sm font-extrabold text-white">{newCount} جديد</span>}
-        </h1>
-        <div className="flex gap-2">
-          <button onClick={() => void (supabaseMode ? loadFromSupabase() : load(token))} className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">↻ تحديث</button>
-          {supabaseMode && isSheetConfigured() && (
-            <button onClick={() => setShowSheetMerge((v) => !v)} className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">دمج حجوزات الشيت</button>
-          )}
-          <button onClick={() => {
-              if (supabaseMode) void adminSignOut();
-              localStorage.removeItem(TOKEN_KEY); setUnlocked(false); setToken(""); setSheetToken(""); setPassword("");
-            }}
-            className="rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">{supabaseMode ? "تسجيل خروج" : "قفل"}</button>
-        </div>
-      </div>
+  const TITLES: Record<typeof tab, string> = {
+    overview: "📊 نظرة عامة",
+    bookings: "📋 الحجوزات",
+    projects: "🏆 مشاريع طلابنا",
+    operations: "🎓 الطلاب والجروبات والاشتراكات",
+    teachers: "👨‍🏫 المدرسين",
+  };
+  const navItem = (key: typeof tab, label: string, badge?: number) => (
+    <button key={key} onClick={() => setTab(key)}
+      className={`flex w-full items-center justify-between gap-2 whitespace-nowrap rounded-2xl px-4 py-3 text-start font-extrabold transition ${
+        tab === key
+          ? "bg-brand-500 text-white shadow-glow"
+          : "text-navy-800 hover:bg-navy-50"
+      }`}>
+      <span>{label}</span>
+      {badge !== undefined && badge > 0 && (
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+          tab === key ? "bg-white text-brand-600" : "bg-brand-500 text-white"}`}>
+          {badge} جديد
+        </span>
+      )}
+    </button>
+  );
+  const navCategory = (label: string) => (
+    <p className="px-4 pb-1 pt-4 text-sm font-extrabold text-navy-700/60">{label}</p>
+  );
 
-      <div className="mt-6 grid grid-cols-3 gap-2 rounded-full bg-white p-1.5 ring-1 ring-navy-100/70 sm:max-w-xl">
-        <button onClick={() => setTab("bookings")}
-          className={`rounded-full py-2.5 font-extrabold transition ${tab === "bookings" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
-          📋 الحجوزات
-        </button>
-        <button onClick={() => setTab("projects")}
-          className={`rounded-full py-2.5 font-extrabold transition ${tab === "projects" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
-          🏆 مشاريع طلابنا
-        </button>
-        <button onClick={() => setTab("portal")}
-          className={`rounded-full py-2.5 font-extrabold transition ${tab === "portal" ? "bg-brand-500 text-white shadow-glow" : "text-navy-800 hover:bg-navy-50"}`}>
-          🎓 الطلاب
-        </button>
-      </div>
+  return (
+    <main dir="rtl" className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
+      <div className="flex flex-col gap-6 lg:flex-row">
+        {/* ---------- القائمة الجانبية ---------- */}
+        <aside className="shrink-0 lg:sticky lg:top-6 lg:w-72 lg:self-start">
+          <div className="rounded-[1.6rem] bg-white p-3 shadow ring-1 ring-navy-100/70">
+            <p className="px-4 pb-1 pt-2 text-xl font-extrabold text-navy-900">🛠️ أدمن Mindivora</p>
+            <nav className="flex gap-1 overflow-x-auto lg:block lg:overflow-visible">
+              <div className="min-w-max lg:min-w-0">
+                {navCategory("⚙️ التشغيل")}
+                {navItem("overview", "📊 نظرة عامة")}
+                {navItem("operations", "🎓 الطلاب والجروبات")}
+                {navItem("teachers", "👨‍🏫 المدرسين")}
+              </div>
+              <div className="min-w-max lg:min-w-0">
+                {navCategory("📥 وارد")}
+                {navItem("bookings", "📋 الحجوزات", newCount)}
+              </div>
+              <div className="min-w-max lg:min-w-0">
+                {navCategory("🌐 الموقع")}
+                {navItem("projects", "🏆 مشاريع طلابنا")}
+              </div>
+            </nav>
+            <div className="mt-4 space-y-2 border-t border-navy-100/70 px-1 pt-4">
+              <button onClick={() => void (supabaseMode ? loadFromSupabase() : load(token))}
+                className="w-full rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">
+                ↻ تحديث البيانات
+              </button>
+              {supabaseMode && isSheetConfigured() && tab === "bookings" && (
+                <button onClick={() => setShowSheetMerge((v) => !v)}
+                  className="w-full rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">
+                  دمج حجوزات الشيت
+                </button>
+              )}
+              <button onClick={() => {
+                  if (supabaseMode) void adminSignOut();
+                  localStorage.removeItem(TOKEN_KEY); setUnlocked(false); setToken(""); setSheetToken(""); setPassword("");
+                }}
+                className="w-full rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">
+                {supabaseMode ? "تسجيل خروج" : "قفل"}
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* ---------- المحتوى: البيانات والتحليل ---------- */}
+        <section className="min-w-0 flex-1">
+          <h1 className="text-3xl font-extrabold text-navy-900">
+            {TITLES[tab]}
+            {tab === "bookings" && (
+              <span className="ms-2 text-lg font-bold text-navy-700/70">({bookings.length})</span>
+            )}
+          </h1>
 
       {supabaseMode && showSheetMerge && tab === "bookings" && (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 ring-1 ring-navy-100/70">
@@ -223,12 +271,48 @@ export default function AdminBookingsPage() {
         </div>
       )}
 
-      {tab === "projects" ? (
+      {tab === "overview" ? (
+        <>
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <div className="rounded-[1.6rem] bg-white p-5 shadow ring-1 ring-navy-100/70">
+              <p className="text-3xl">📋</p>
+              <p className="mt-2 text-3xl font-extrabold text-navy-900">{bookings.length}</p>
+              <p className="font-extrabold text-navy-800">حجز وصل من الموقع</p>
+              <p className="mt-0.5 text-sm font-medium text-navy-700/75">
+                {newCount > 0 ? `منهم ${newCount} جديد لسه ما اتواصلتش معاهم` : "ما فيش حجوزات جديدة مستنية"}
+              </p>
+            </div>
+            <div className="rounded-[1.6rem] bg-white p-5 shadow ring-1 ring-navy-100/70">
+              <p className="text-3xl">✅</p>
+              <p className="mt-2 text-3xl font-extrabold text-navy-900">
+                {bookings.filter((b) => b.status === "مؤكد").length}
+              </p>
+              <p className="font-extrabold text-navy-800">حجز مؤكد</p>
+              <p className="mt-0.5 text-sm font-medium text-navy-700/75">
+                و{bookings.filter((b) => b.status === "تم التواصل").length} تم التواصل معاهم
+              </p>
+            </div>
+            <button onClick={() => setTab("bookings")}
+              className="rounded-[1.6rem] bg-brand-500 p-5 text-start shadow-glow transition hover:bg-brand-600">
+              <p className="text-3xl">📥</p>
+              <p className="mt-2 text-2xl font-extrabold text-white">افتح الحجوزات</p>
+              <p className="mt-0.5 text-sm font-bold text-white/85">الوارد من الموقع، راجعه وغيّر حالاته</p>
+            </button>
+          </div>
+          {supabaseMode
+            ? <PortalManager section="overview" />
+            : (
+              <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
+                بيانات الطلاب والجروبات والمدرسين محتاجة Supabase متظبط ومسجل دخولك بحساب الأدمن.
+              </p>
+            )}
+        </>
+      ) : tab === "projects" ? (
         <div className="mt-6"><StudentProjectsManager /></div>
-      ) : tab === "portal" ? (
-        supabaseMode ? <PortalManager /> : (
+      ) : tab === "operations" || tab === "teachers" ? (
+        supabaseMode ? <PortalManager section={tab} /> : (
           <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
-            بورتال الطلاب محتاج Supabase متظبط ومسجل دخولك بحساب الأدمن.
+            قسم التشغيل والمدرسين محتاج Supabase متظبط ومسجل دخولك بحساب الأدمن.
           </p>
         )
       ) : (
@@ -288,6 +372,8 @@ export default function AdminBookingsPage() {
       </div>
       </>
       )}
+        </section>
+      </div>
     </main>
   );
 }

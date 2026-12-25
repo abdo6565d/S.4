@@ -4,7 +4,7 @@ import { getSupabase } from "./client";
 
 export interface Profile {
   id: string; user_id: string | null; email: string;
-  role: "admin" | "student"; name: string;
+  role: "admin" | "student" | "teacher"; name: string;
   parent_name: string; parent_phone: string;
   show_payment: boolean; show_attendance: boolean; show_progress: boolean;
   created_at: string;
@@ -14,6 +14,7 @@ export interface PortalGroup {
   id: string; name: string; course: string; level: string;
   days: string; session_time: string; session_link: string; created_at: string;
   schedule?: ScheduleSlot[] | null;
+  teacher_id?: string | null;
 }
 export interface Payment {
   id: string; enrollment_id: string; student_id: string; month: string;
@@ -93,9 +94,12 @@ export interface Enrollment {
 export interface AttendanceRow {
   id: string; enrollment_id: string; student_id: string;
   session_date: string; present: boolean; created_at: string;
+  teacher_id?: string | null;
 }
 export interface PortalMessage {
   id: string; student_id: string; body: string; is_read: boolean; created_at: string;
+  teacher_id?: string | null; group_id?: string | null;
+  sender_role?: "student" | "teacher";
   profiles?: { name: string; email: string } | null;
 }
 
@@ -152,14 +156,59 @@ export const fetchMyPayments = () =>
   run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
 export const fetchMyAttendance = () =>
   run<AttendanceRow[]>(sb().from("attendance").select("*").order("session_date", { ascending: false }));
-export async function sendPortalMessage(studentId: string, body: string) {
-  const { error } = await sb().from("portal_messages").insert({ student_id: studentId, body });
+export async function sendPortalMessage(
+  studentId: string, body: string, teacherId?: string | null, groupId?: string | null,
+) {
+  const { error } = await sb().from("portal_messages").insert({
+    student_id: studentId, body,
+    teacher_id: teacherId ?? null, group_id: groupId ?? null, sender_role: "student",
+  });
+  if (!error) return;
+  // توافق خلفي: لو أعمدة المدرس لسه ما اتضافتش (portal-update-3.sql) الرسالة توصل بالشكل القديم.
+  const msg = (error as { message?: string }).message ?? "";
+  if (/teacher_id|group_id|sender_role|column|schema cache/i.test(msg)) {
+    const retry = await sb().from("portal_messages").insert({ student_id: studentId, body });
+    if (!retry.error) return;
+    throw retry.error;
+  }
+  throw error;
+}
+export const fetchMyMessages = () =>
+  run<PortalMessage[]>(sb().from("portal_messages").select("*").order("created_at"));
+/** أسماء مدرسين الطالب (RLS بيسمح له يشوف مدرس جروباته بس بعد تحديث 3). */
+export async function fetchProfilesByIds(ids: string[]): Promise<Profile[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return [];
+  return run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).in("id", unique));
+}
+
+/* ---------- المدرس ---------- */
+/** RLS بيقصر النتائج على جروبات المدرس وطلابه بس. */
+export const fetchTeacherGroups = () =>
+  run<PortalGroup[]>(sb().from("portal_groups").select("*").order("created_at"));
+export const fetchTeacherEnrollments = () =>
+  run<Enrollment[]>(sb().from("enrollments")
+    .select("*, portal_groups(*), profiles(name,email)").order("created_at"));
+export const fetchTeacherAttendance = () =>
+  run<AttendanceRow[]>(sb().from("attendance").select("*")
+    .order("session_date", { ascending: false }).limit(2000));
+export const fetchTeacherMessages = () =>
+  run<PortalMessage[]>(sb().from("portal_messages")
+    .select("*, profiles(name,email)").order("created_at", { ascending: false }));
+export async function replyAsTeacher(input: {
+  student_id: string; teacher_id: string; group_id?: string | null; body: string;
+}) {
+  const { error } = await sb().from("portal_messages").insert({
+    ...input, group_id: input.group_id ?? null, sender_role: "teacher", is_read: true,
+  });
   if (error) throw error;
 }
 
 /* ---------- الأدمن ---------- */
 export const fetchStudents = () =>
   run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).eq("role", "student").order("created_at"));
+export const fetchTeachers = () =>
+  run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).eq("role", "teacher").order("created_at"));
 export const fetchGroups = () =>
   run<PortalGroup[]>(sb().from("portal_groups").select("*").order("created_at"));
 export const fetchAllEnrollments = () =>
@@ -167,7 +216,7 @@ export const fetchAllEnrollments = () =>
     .select("*, portal_groups(*), profiles(name,email)").order("created_at"));
 export const fetchAllAttendance = () =>
   run<AttendanceRow[]>(sb().from("attendance").select("*")
-    .order("session_date", { ascending: false }).limit(200));
+    .order("session_date", { ascending: false }).limit(5000));
 export const fetchAllPayments = () =>
   run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
 export const fetchMessages = () =>
@@ -230,6 +279,44 @@ export async function createStudentAccount(input: {
  * قابل للقراءة مباشرة من أي حساب مسجل، فالطالب ما يشوفش أي باسورد.
  * بترجع خريطة: profile_id -> الباسورد (فاضي لو لسه مش متسجل).
  */
+/** إنشاء حساب مدرس من الأدمن بنفس دالة create-student بعد تحديثها (role=teacher). */
+export async function createTeacherAccount(input: {
+  email: string; password: string; name: string; phone: string;
+}): Promise<string> {
+  // فحص قدرة الأول: النسخة القديمة من الدالة كانت هتعمل الحساب كطالب،
+  // فنتأكد إنها محدثة قبل ما ننشئ أي حاجة.
+  const ping = await sb().functions.invoke("create-student", {
+    body: { ping: true, role: "teacher" },
+  });
+  const pingData = ping.data as { supports_teacher?: boolean } | null;
+  if (ping.error || !pingData?.supports_teacher) {
+    throw new Error(
+      "دالة إنشاء الحسابات لسه بالنسخة القديمة اللي ما تعرفش المدرسين. حدّثها مرة واحدة: " +
+      "Supabase ثم Edge Functions ثم create-student، واستبدل الكود بمحتوى " +
+      "supabase/functions/create-student/index.ts واضغط Deploy، وبعدين جرب تاني. " +
+      "وشغل كمان supabase/portal-update-3.sql في SQL Editor لو لسه ما شغلتوش.",
+    );
+  }
+  const { data, error } = await sb().functions.invoke("create-student", {
+    body: {
+      role: "teacher", name: input.name, password: input.password,
+      email: input.email.trim().toLowerCase(), parent_phone: input.phone,
+    },
+  });
+  if (error) {
+    let serverMessage = "";
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx) {
+        const payload = await ctx.clone().json().catch(() => null) as { message?: string } | null;
+        serverMessage = payload?.message ?? "";
+      }
+    } catch { /* رسالة عامة تحت */ }
+    throw new Error(serverMessage || "ما قدرتش أنشئ حساب المدرس، جرب تاني.");
+  }
+  return (data as { message?: string } | null)?.message
+    ?? "اتعمل حساب المدرس ✅ ابعت له رابط البورتال والإيميل والباسورد.";
+}
 export async function fetchStudentPasswords(): Promise<Record<string, string>> {
   const rows = await run<{ profile_id: string; login_password: string }[]>(
     sb().rpc("get_student_passwords"));
@@ -241,25 +328,29 @@ export async function updateStudentVisibility(id: string, patch: Partial<Profile
   const { error } = await sb().from("profiles").update(patch).eq("id", id);
   if (error) throw error;
 }
+export async function updateProfile(id: string, patch: Partial<Profile>) {
+  const { error } = await sb().from("profiles").update(patch).eq("id", id);
+  if (error) throw error;
+}
 export async function deleteStudent(id: string) {
   const { error } = await sb().from("profiles").delete().eq("id", id);
   if (error) throw error;
 }
-/** بيرجع false لو اتحفظ من غير جدول المواعيد لأن عمود schedule لسه مش موجود. */
-export async function saveGroup(g: Partial<PortalGroup> & { name: string }): Promise<boolean> {
+/** بيقول إيه اتحفظ فعلًا لو أعمدة schedule/teacher_id لسه مش موجودة في Supabase. */
+export async function saveGroup(
+  g: Partial<PortalGroup> & { name: string },
+): Promise<{ scheduleSaved: boolean; teacherSaved: boolean }> {
   const runSave = (payload: Partial<PortalGroup>) => g.id
     ? sb().from("portal_groups").update(payload).eq("id", g.id)
     : sb().from("portal_groups").insert(payload);
   const { error } = await runSave(g);
-  if (!error) return true;
+  if (!error) return { scheduleSaved: true, teacherSaved: true };
   const msg = (error as { message?: string }).message ?? "";
-  if (g.schedule && /schedule|schema cache|column/i.test(msg)) {
-    const { schedule: _ignored, ...legacy } = g;
-    const retry = await runSave(legacy);
-    if (!retry.error) return false;
-    throw retry.error;
-  }
-  throw error;
+  if (!/schedule|teacher_id|schema cache|column/i.test(msg)) throw error;
+  const { schedule: _s, teacher_id: _t, ...legacy } = g;
+  const retry = await runSave(legacy);
+  if (retry.error) throw retry.error;
+  return { scheduleSaved: !g.schedule, teacherSaved: g.teacher_id === undefined };
 }
 export async function deleteGroup(id: string) {
   const { error } = await sb().from("portal_groups").delete().eq("id", id);
@@ -314,6 +405,7 @@ export async function deletePayment(id: string) {
 /* ---------- حضور جروب كامل مرة واحدة ---------- */
 export async function markAttendanceBulk(rows: {
   enrollment_id: string; student_id: string; session_date: string; present: boolean;
+  teacher_id?: string | null;
 }[]) {
   if (!rows.length) return;
   const { error } = await sb().from("attendance")

@@ -1,5 +1,5 @@
 // ============================================================
-//  Mindivora — إنشاء حساب طالب من أدمن الموقع مباشرة
+//  Mindivora — إنشاء حساب طالب أو مدرس من أدمن الموقع مباشرة
 //  Edge Function بتتلزق مرة واحدة في Supabase > Edge Functions
 //  (الخطوات بالعربي في supabase/PORTAL-README-AR.md)
 //
@@ -67,20 +67,25 @@ Deno.serve(async (req) => {
     return json({ error: "not-admin", message: `الحساب ده مش أدمن (${callerEmail})، فمش مسموح له ينشئ حسابات طلاب. ${callerProfileError ? callerProfileError.message : ""}` }, 403);
   }
 
-  // 3) بيانات الطالب من فورم الأدمن.
+  // 3) بيانات الحساب من فورم الأدمن (طالب افتراضيًا، أو مدرس بـ role=teacher).
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ error: "bad-json" }, 400); }
+  // فحص قدرة: الموقع بيتأكد إن النسخة دي محدثة قبل إنشاء حساب مدرس،
+  // عشان النسخة القديمة ما تعملوش طالب بالغلط.
+  if (body.ping === true) return json({ ok: true, supports_teacher: true });
+  const role = body.role === "teacher" ? "teacher" : "student";
+  const roleLabel = role === "teacher" ? "المدرس" : "الطالب";
   const email = String(body.email ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
   const name = String(body.name ?? "").trim();
   if (!email || !email.includes("@")) {
-    return json({ error: "bad-email", message: "اكتب إيميل صحيح للطالب." }, 400);
+    return json({ error: "bad-email", message: `اكتب إيميل صحيح لـ${roleLabel}.` }, 400);
   }
   if (password.length < 6) {
     return json({ error: "weak-password", message: "الباسورد لازم يكون 6 حروف على الأقل." }, 400);
   }
   if (!name) {
-    return json({ error: "bad-name", message: "اكتب اسم الطالب." }, 400);
+    return json({ error: "bad-name", message: `اكتب اسم ${roleLabel}.` }, 400);
   }
 
   // 4) إنشاء حساب الدخول مؤكدًا على طول، أو تحديث باسورده لو موجود.
@@ -88,7 +93,7 @@ Deno.serve(async (req) => {
   let alreadyExisted = false;
   const { data: created, error: createError } = await admin.auth.admin.createUser({
     email, password, email_confirm: true,
-    user_metadata: { name, role: "student" },
+    user_metadata: { name, role },
   });
   if (created?.user) {
     userId = created.user.id;
@@ -120,10 +125,18 @@ Deno.serve(async (req) => {
   const { data: existingProfile } = await admin
     .from("profiles").select("id, role").eq("email", email).maybeSingle();
   if (existingProfile && existingProfile.role === "admin") {
-    return json({ error: "is-admin", message: "الإيميل ده حساب أدمن، ما ينفعش يبقى طالب." }, 409);
+    return json({ error: "is-admin", message: `الإيميل ده حساب أدمن، ما ينفعش يبقى ${roleLabel}.` }, 409);
+  }
+  if (existingProfile && existingProfile.role !== role) {
+    return json({
+      error: "role-mismatch",
+      message: existingProfile.role === "teacher"
+        ? "الإيميل ده مسجل كمدرس أصلًا، استخدم إيميل تاني للطالب."
+        : "الإيميل ده مسجل كطالب أصلًا، استخدم إيميل تاني للمدرس.",
+    }, 409);
   }
   const profileFields: Record<string, unknown> = {
-    user_id: userId, email, role: "student", name,
+    user_id: userId, email, role, name,
     parent_name: String(body.parent_name ?? ""),
     parent_phone: String(body.parent_phone ?? ""),
     // الباسورد بيتحفظ عشان الأدمن يشوفه جنب اسم الطالب وإيميله.
@@ -141,11 +154,11 @@ Deno.serve(async (req) => {
     ({ data: profile, error: profileError } = await saveProfile(legacy));
   }
   if (profileError || !profile) {
-    return json({ error: "profile-failed", message: "الحساب اتعمل بس ربط بيانات الطالب فشل، جرب تضيفه من تبويب الطلاب." }, 500);
+    return json({ error: "profile-failed", message: `الحساب اتعمل بس ربط بيانات ${roleLabel} فشل، جرب تاني من الأدمن.` }, 500);
   }
 
   // 6) اشتراك اختياري في جروب مع حالة الدفع، من نفس الفورم.
-  const groupId = String(body.group_id ?? "");
+  const groupId = role === "student" ? String(body.group_id ?? "") : "";
   if (groupId) {
     const { error: enrollError } = await admin.from("enrollments").upsert({
       student_id: profile.id,
@@ -165,10 +178,11 @@ Deno.serve(async (req) => {
 
   return json({
     ok: true,
+    role,
     already_existed: alreadyExisted,
     profile_id: profile.id,
     message: alreadyExisted
-      ? "الحساب كان موجود أصلًا، حدّثت باسورده وربطته بالطالب ✅"
-      : "اتعمل حساب الطالب ✅ ابعت له رابط البورتال والإيميل والباسورد.",
+      ? `الحساب كان موجود أصلًا، حدّثت باسورده وربطته بـ${roleLabel} ✅`
+      : `اتعمل حساب ${roleLabel} ✅ ابعت له رابط البورتال والإيميل والباسورد.`,
   });
 });
