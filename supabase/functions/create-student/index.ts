@@ -50,14 +50,21 @@ Deno.serve(async (req) => {
 
   // 2) لازم يكون أدمن فعلًا (role = admin)، مش أي حساب طالب.
   const callerEmail = (callerData.user.email ?? "").toLowerCase();
-  const { data: callerProfile } = await admin
+  let { data: callerProfile, error: callerProfileError } = await admin
     .from("profiles")
     .select("id, role")
-    .or(`user_id.eq.${callerData.user.id},email.eq.${callerEmail}`)
-    .limit(1)
+    .eq("user_id", callerData.user.id)
     .maybeSingle();
+  if (!callerProfile) {
+    const byEmail = await admin
+      .from("profiles")
+      .select("id, role")
+      .eq("email", callerEmail)
+      .maybeSingle();
+    callerProfile = byEmail.data;
+  }
   if (!callerProfile || callerProfile.role !== "admin") {
-    return json({ error: "not-admin", message: "الحساب ده مش أدمن، فمش مسموح له ينشئ حسابات طلاب." }, 403);
+    return json({ error: "not-admin", message: `الحساب ده مش أدمن (${callerEmail})، فمش مسموح له ينشئ حسابات طلاب. ${callerProfileError ? callerProfileError.message : ""}` }, 403);
   }
 
   // 3) بيانات الطالب من فورم الأدمن.
@@ -115,14 +122,24 @@ Deno.serve(async (req) => {
   if (existingProfile && existingProfile.role === "admin") {
     return json({ error: "is-admin", message: "الإيميل ده حساب أدمن، ما ينفعش يبقى طالب." }, 409);
   }
-  const profileFields = {
+  const profileFields: Record<string, unknown> = {
     user_id: userId, email, role: "student", name,
     parent_name: String(body.parent_name ?? ""),
     parent_phone: String(body.parent_phone ?? ""),
+    // الباسورد بيتحفظ عشان الأدمن يشوفه جنب اسم الطالب وإيميله.
+    // العمود محمي في قاعدة البيانات: الأدمن بس يقراه بالدالة المخصصة.
+    login_password: password,
   };
-  const { data: profile, error: profileError } = existingProfile
-    ? await admin.from("profiles").update(profileFields).eq("id", existingProfile.id).select("id").single()
-    : await admin.from("profiles").insert(profileFields).select("id").single();
+  const saveProfile = (fields: Record<string, unknown>) => existingProfile
+    ? admin.from("profiles").update(fields).eq("id", existingProfile.id).select("id").single()
+    : admin.from("profiles").insert(fields).select("id").single();
+  let { data: profile, error: profileError } = await saveProfile(profileFields);
+  if (profileError && /login_password|column|schema cache/i.test(profileError.message ?? "")) {
+    // عمود الباسورد لسه مش موجود (ملف portal-update-2.sql ما اتشغلش):
+    // نحفظ البروفايل من غيره بدل ما العملية كلها تقع.
+    const { login_password: _ignored, ...legacy } = profileFields;
+    ({ data: profile, error: profileError } = await saveProfile(legacy));
+  }
   if (profileError || !profile) {
     return json({ error: "profile-failed", message: "الحساب اتعمل بس ربط بيانات الطالب فشل، جرب تضيفه من تبويب الطلاب." }, 500);
   }

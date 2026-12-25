@@ -99,6 +99,10 @@ export interface PortalMessage {
   profiles?: { name: string; email: string } | null;
 }
 
+/** أعمدة البروفايل القابلة للقراءة — login_password محمي وبييجي للأدمن بالدالة تحت بس. */
+const PROFILE_COLS =
+  "id,user_id,email,role,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
+
 function sb() {
   const c = getSupabase();
   if (!c) throw new Error("supabase-not-configured");
@@ -133,11 +137,11 @@ export async function fetchMyProfile(): Promise<Profile | null> {
   const user = userData.user;
   if (!user) return null;
   const byId = await run<Profile[]>(
-    sb().from("profiles").select("*").eq("user_id", user.id).limit(1));
+    sb().from("profiles").select(PROFILE_COLS).eq("user_id", user.id).limit(1));
   if (byId[0]) return byId[0];
   if (user.email) {
     const byEmail = await run<Profile[]>(
-      sb().from("profiles").select("*").eq("email", user.email.toLowerCase()).limit(1));
+      sb().from("profiles").select(PROFILE_COLS).eq("email", user.email.toLowerCase()).limit(1));
     return byEmail[0] ?? null;
   }
   return null;
@@ -155,7 +159,7 @@ export async function sendPortalMessage(studentId: string, body: string) {
 
 /* ---------- الأدمن ---------- */
 export const fetchStudents = () =>
-  run<Profile[]>(sb().from("profiles").select("*").eq("role", "student").order("created_at"));
+  run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).eq("role", "student").order("created_at"));
 export const fetchGroups = () =>
   run<PortalGroup[]>(sb().from("portal_groups").select("*").order("created_at"));
 export const fetchAllEnrollments = () =>
@@ -219,6 +223,19 @@ export async function createStudentAccount(input: {
   }
   return (data as { message?: string } | null)?.message
     ?? "اتعمل حساب الطالب ✅ ابعت له رابط البورتال والإيميل والباسورد.";
+}
+/**
+ * باسوردات دخول الطلاب للأدمن بس، عن طريق دالة get_student_passwords
+ * (security definer وبتتحقق إن اللي بيندهها أدمن). العمود نفسه مش
+ * قابل للقراءة مباشرة من أي حساب مسجل، فالطالب ما يشوفش أي باسورد.
+ * بترجع خريطة: profile_id -> الباسورد (فاضي لو لسه مش متسجل).
+ */
+export async function fetchStudentPasswords(): Promise<Record<string, string>> {
+  const rows = await run<{ profile_id: string; login_password: string }[]>(
+    sb().rpc("get_student_passwords"));
+  const map: Record<string, string> = {};
+  for (const r of rows ?? []) map[r.profile_id] = r.login_password ?? "";
+  return map;
 }
 export async function updateStudentVisibility(id: string, patch: Partial<Profile>) {
   const { error } = await sb().from("profiles").update(patch).eq("id", id);

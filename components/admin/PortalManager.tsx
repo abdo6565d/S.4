@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchGroups, fetchAllEnrollments, fetchAllAttendance, fetchMessages,
-  fetchAllPayments, createStudentAccount, updateStudentVisibility, deleteStudent,
+  fetchAllPayments, fetchStudentPasswords, createStudentAccount, updateStudentVisibility, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   savePayment, deletePayment, markAttendanceBulk, deleteAttendance, markMessageRead,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
@@ -35,6 +35,10 @@ export default function PortalManager() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [error, setError] = useState("");
   const [paymentsMissing, setPaymentsMissing] = useState(false);
+  const [passwords, setPasswords] = useState<Record<string, string>>({});
+  const [passwordsMissing, setPasswordsMissing] = useState(false);
+  const [shownPw, setShownPw] = useState<Record<string, boolean>>({});
+  const enrollRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const groupFormRef = useRef<HTMLElement>(null);
   const [notice, setNotice] = useState("");
@@ -58,9 +62,10 @@ export default function PortalManager() {
 
   const load = useCallback(async () => {
     // كل قسم لوحده: لو جدول الدفع الشهري لسه مش موجود، باقي الأقسام تشتغل عادي.
-    const [s, g, e, a, m, p] = await Promise.allSettled([
+    const [s, g, e, a, m, p, pw] = await Promise.allSettled([
       fetchStudents(), fetchGroups(), fetchAllEnrollments(),
       fetchAllAttendance(), fetchMessages(), fetchAllPayments(),
+      fetchStudentPasswords(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (g.status === "fulfilled") setGroups(g.value);
@@ -69,6 +74,8 @@ export default function PortalManager() {
     if (m.status === "fulfilled") setMessages(m.value);
     if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
     else setPaymentsMissing(true);
+    if (pw.status === "fulfilled") { setPasswords(pw.value); setPasswordsMissing(false); }
+    else setPasswordsMissing(true);
     const coreFailed = [s, g, e, a, m].some((r) => r.status === "rejected");
     setError(coreFailed
       ? "في بيانات مش قادر أجيبها. اتأكد إنك مسجل دخولك كأدمن وإن ملفات إعداد البورتال اتشغلت في SQL Editor."
@@ -147,6 +154,13 @@ export default function PortalManager() {
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           ⚠️ جدول الدفع الشهري لسه مش موجود في Supabase، فالدفع الشهري مش هيتسجل. شغل ملف
           supabase/portal-update-1.sql مرة واحدة في SQL Editor. باقي الأقسام شغالة عادي.
+        </p>
+      )}
+      {passwordsMissing && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+          ⚠️ باسوردات الطلاب لسه مش بتظهر. شغل ملف supabase/portal-update-2.sql مرة واحدة
+          في SQL Editor، وحدّث دالة create-student من ملفها في Edge Functions.
+          باقي الأقسام شغالة عادي.
         </p>
       )}
       {missingThisMonth.length > 0 && (
@@ -346,6 +360,43 @@ export default function PortalManager() {
               <span className="font-bold text-navy-900">
                 {s.name} <span dir="ltr" className="font-medium text-navy-700/70">{s.email}</span>
                 {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
+                <span className="mt-1 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
+                  🔑 الباسورد:
+                  {passwords[s.id]
+                    ? <>
+                        <span dir="ltr" className="font-extrabold text-navy-900">
+                          {shownPw[s.id] ? passwords[s.id] : "••••••••"}
+                        </span>
+                        <button type="button" className={ghostCls}
+                          onClick={() => setShownPw({ ...shownPw, [s.id]: !shownPw[s.id] })}>
+                          {shownPw[s.id] ? "🙈 اخفي" : "👁️ اظهر"}
+                        </button>
+                        <button type="button" className={ghostCls}
+                          onClick={() => void navigator.clipboard?.writeText(passwords[s.id])}>
+                          📋 نسخ
+                        </button>
+                      </>
+                    : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>
+                        مش متسجل لسه — حدّثه من فورم إنشاء الطالب فوق بنفس الإيميل وهيتسجل
+                      </span>}
+                </span>
+                <span className="mt-1 flex flex-wrap items-center gap-2 font-medium text-navy-700/85">
+                  📚 جروباته:
+                  {enrollments.filter((e) => e.student_id === s.id).length === 0
+                    ? "لسه مش مشترك في أي جروب"
+                    : enrollments.filter((e) => e.student_id === s.id).map((e) => (
+                        <span key={e.id} className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
+                          {e.portal_groups?.course} — {e.portal_groups?.name}
+                        </span>
+                      ))}
+                  <button type="button" className={ghostCls}
+                    onClick={() => {
+                      setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
+                      enrollRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}>
+                    ➕ ضيفه لجروب / كورس تاني
+                  </button>
+                </span>
               </span>
               <span className="flex flex-wrap items-center gap-3 font-bold text-navy-800">
                 <label className="flex items-center gap-1.5">
@@ -366,10 +417,12 @@ export default function PortalManager() {
       </section>
 
       {/* ---------- الاشتراكات والدفع الشهري ---------- */}
-      <section className={cardCls}>
+      <section ref={enrollRef} className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع الشهري</h2>
         <p className="mt-1 font-medium text-navy-700/85">
-          كل شهر له دفع لوحده. أول ما شهر جديد يبدأ هتلاقي تنبيه فوق بأسماء اللي لسه ما اتسجلش دفعهم.
+          من هنا تضيف طالب موجود أصلًا لجروب أو كورس تاني بنفس حسابه وباسورده،
+          من غير ما تعمل حساب جديد. وكل شهر له دفع لوحده لكل اشتراك، وأول ما شهر
+          جديد يبدأ هتلاقي تنبيه فوق بأسماء اللي لسه ما اتسجلش دفعهم.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <select className={inputCls} value={enrollForm.student_id}
@@ -418,7 +471,7 @@ export default function PortalManager() {
               });
             }
           }, "اتسجل الاشتراك ودفع الشهر ✅")}>
-          سجل الاشتراك
+          ضيف الطالب للجروب وسجل دفع الشهر
         </button>
 
         <h3 className="mt-8 text-lg font-extrabold text-navy-900">💰 تسجيل / تعديل دفع شهر</h3>
@@ -579,7 +632,12 @@ export default function PortalManager() {
           {attendance.slice(0, 20).map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-2 py-2.5">
               <span className="font-bold text-navy-900">
-                {studentName(a.student_id)} <span dir="ltr" className="font-medium text-navy-700/70">{a.session_date}</span>
+                {studentName(a.student_id)}
+                <span className="font-medium text-navy-700/70">
+                  {" — "}{enrollments.find((e) => e.id === a.enrollment_id)?.portal_groups?.course}
+                  {" · "}{enrollments.find((e) => e.id === a.enrollment_id)?.portal_groups?.name}
+                </span>
+                <span dir="ltr" className="ms-2 font-medium text-navy-700/70">{a.session_date}</span>
                 <span className={chip(a.present ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200")}>
                   {a.present ? "حاضر ✅" : "غايب ❌"}
                 </span>

@@ -186,22 +186,31 @@ export default function PortalPage() {
               <h2 className="mt-10 text-2xl font-extrabold text-navy-900">
                 ✅ الحضور <span className="text-lg font-bold text-navy-700/70">({presentCount} حضور من {attendance.length})</span>
               </h2>
-              <div className={`${cardCls} mt-4`}>
-                {attendance.length === 0
-                  ? <p className="font-medium text-navy-700/85">لسه ما فيش جلسات مسجلة.</p>
-                  : (
-                    <ul className="divide-y divide-navy-100/70">
-                      {attendance.map((a) => (
-                        <li key={a.id} className="flex items-center justify-between py-3 font-medium">
-                          <span dir="ltr" className="font-bold text-navy-800">{a.session_date}</span>
-                          <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${a.present ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200"}`}>
-                            {a.present ? "حاضر ✅" : "غايب ❌"}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-              </div>
+              {attendance.length === 0
+                ? <div className={`${cardCls} mt-4`}><p className="font-medium text-navy-700/85">لسه ما فيش جلسات مسجلة.</p></div>
+                : enrollments.map((e) => {
+                    const rows = attendance.filter((a) => a.enrollment_id === e.id);
+                    if (!rows.length) return null;
+                    const present = rows.filter((a) => a.present).length;
+                    return (
+                      <div key={e.id} className={`${cardCls} mt-4`}>
+                        <p className="font-extrabold text-navy-900">
+                          {e.portal_groups?.course} — {e.portal_groups?.name}
+                          <span className="ms-2 font-bold text-navy-700/70">({present} حضور من {rows.length})</span>
+                        </p>
+                        <ul className="mt-2 divide-y divide-navy-100/70">
+                          {rows.map((a) => (
+                            <li key={a.id} className="flex items-center justify-between py-3 font-medium">
+                              <span dir="ltr" className="font-bold text-navy-800">{a.session_date}</span>
+                              <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${a.present ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-600 ring-red-200"}`}>
+                                {a.present ? "حاضر ✅" : "غايب ❌"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
             </>
           )}
 
