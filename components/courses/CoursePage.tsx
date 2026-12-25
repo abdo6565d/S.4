@@ -64,7 +64,7 @@ export default function CoursePage({ slug }: { slug: string }) {
           <div>
             <motion.h1 initial={{ opacity: 0, y: 26 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}
               className="text-5xl font-extrabold leading-[1.12] tracking-tight text-navy-900 sm:text-6xl xl:text-[72px]">
-              {course.title} <span className="swoosh">{t.courses.journey}</span>
+              <span dir="ltr" className="swoosh">{course.title} {t.courses.journey}</span>
             </motion.h1>
             <p className="mt-6 max-w-xl text-[22px] leading-relaxed text-navy-800/90">{lang === "ar" ? course.tagline_ar : course.tagline}</p>
             <div className="mt-8 flex flex-wrap gap-3">
