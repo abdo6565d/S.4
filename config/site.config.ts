@@ -30,6 +30,6 @@ export const siteConfig = {
    * طول ما القيمتين فاضيين "" الموقع بيشتغل زي دلوقتي بالظبط:
    * الحجوزات على Google Sheet، والمشاريع في متصفحك بس (localStorage).
    */
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://srqxrzgvryuclrhbvzxj.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNycXhyemd2cnl1Y2xyaGJ2enhqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwMzM4ODMsImV4cCI6MjExMzYwOTg4M30.YBih1v92ChZoQicqt17B1N_gVMKGsQYt1K5P7nGEB-4",
 } as const;
