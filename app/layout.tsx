@@ -5,6 +5,7 @@ import AppProviders from "@/components/providers/AppProviders";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import FacebookFloat from "@/components/layout/FacebookFloat";
+import PageTransition from "@/components/animations/PageTransition";
 
 export const metadata: Metadata = {
   title: "Mindivora — STEAM and Robotics Education",
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <AppProviders>
           <Header />
-          {children}
+          <PageTransition>{children}</PageTransition>
           <Footer />
           <FacebookFloat />
         </AppProviders>

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useApp } from "@/components/providers/AppProviders";
 import ScrollReveal from "@/components/animations/ScrollReveal";
 
@@ -23,6 +24,7 @@ export function OfferBanner() {
 export function FaqSection() {
   const { t } = useApp();
   const [open, setOpen] = useState<number | null>(0);
+  const reduce = useReducedMotion();
   return (
     <section className="bg-white py-16">
       <div className="mx-auto max-w-3xl px-6">
@@ -39,9 +41,22 @@ export function FaqSection() {
                   className="flex w-full items-center justify-between gap-3 px-5 py-4 text-start text-[17px] font-extrabold text-navy-900"
                 >
                   <span>{q}</span>
-                  <span className={`shrink-0 text-brand-500 transition-transform ${open === i ? "rotate-45" : ""}`}>+</span>
+                  <span className={`shrink-0 text-brand-500 transition-transform duration-300 ease-out ${open === i ? "rotate-45" : ""}`}>+</span>
                 </button>
-                {open === i && <p className="px-5 pb-5 leading-relaxed text-navy-700/90">{a}</p>}
+                <AnimatePresence initial={false}>
+                  {open === i && (
+                    <motion.div
+                      key="answer"
+                      initial={reduce ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <p className="px-5 pb-5 leading-relaxed text-navy-700/90">{a}</p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </ScrollReveal>
           ))}
