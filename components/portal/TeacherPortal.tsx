@@ -77,15 +77,21 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
   }, [attendance, enrollments, month]);
 
   const unread = messages.filter((m) => m.sender_role !== "teacher" && !m.is_read).length;
-  // الرسائل متجمعة بالطالب: خيط واحد لكل طالب.
+  const groupLabel = useCallback((groupId?: string | null) => {
+    const g = groups.find((x) => x.id === groupId);
+    return g ? `${g.course} · ${g.level} · جروب ${g.name}` : "من غير جروب محدد";
+  }, [groups]);
+  // الرسائل متجمعة بالطالب والجروب معًا: لو الطالب في أكتر من جروب
+  // عند نفس المدرس، كل جروب له خيطه لوحده وباين عليه اسم الجروب.
   const threads = useMemo(() => {
-    const byStudent = new Map<string, PortalMessage[]>();
+    const byThread = new Map<string, PortalMessage[]>();
     for (const m of [...messages].reverse()) {
-      const list = byStudent.get(m.student_id) ?? [];
+      const key = `${m.student_id}|${m.group_id ?? ""}`;
+      const list = byThread.get(key) ?? [];
       list.push(m);
-      byStudent.set(m.student_id, list);
+      byThread.set(key, list);
     }
-    return [...byStudent.entries()];
+    return [...byThread.entries()];
   }, [messages]);
 
   async function act(fn: () => Promise<void>, ok: string) {
@@ -223,12 +229,15 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
           <p className="mt-3 font-medium text-navy-700/85">ما فيش رسائل من طلابك لسه.</p>
         )}
         <div className="mt-4 space-y-4">
-          {threads.map(([studentId, list]) => {
-            const groupId = list.find((m) => m.group_id)?.group_id
-              ?? enrollments.find((e) => e.student_id === studentId)?.group_id ?? null;
+          {threads.map(([threadKey, list]) => {
+            const studentId = list[0].student_id;
+            const groupId = list.find((m) => m.group_id)?.group_id ?? null;
             return (
-              <div key={studentId} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+              <div key={threadKey} className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
                 <p className="font-extrabold text-navy-900">🎓 {studentName(studentId)}</p>
+                <p className="mt-1 inline-block rounded-full bg-brand-50 px-3 py-1 text-sm font-extrabold text-brand-700 ring-1 ring-brand-100">
+                  👥 {groupLabel(groupId)}
+                </p>
                 <ul className="mt-3 space-y-2">
                   {list.map((m) => (
                     <li key={m.id}
@@ -239,6 +248,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
                       }`}>
                       <span className="block text-xs font-bold opacity-75">
                         {m.sender_role === "teacher" ? "أنت" : studentName(studentId)}
+                        {" · "}{groupLabel(m.group_id)}
                         {" · "}{new Date(m.created_at).toLocaleString("ar-EG")}
                       </span>
                       {m.body}
@@ -247,22 +257,22 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
                 </ul>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <input className={`${inputCls} !w-auto min-w-56 flex-1`}
-                    placeholder={`رد على ${studentName(studentId)}…`}
-                    value={replyDrafts[studentId] ?? ""}
-                    onChange={(e) => setReplyDrafts({ ...replyDrafts, [studentId]: e.target.value })}
+                    placeholder={`رد على ${studentName(studentId)} في ${groupLabel(groupId)}…`}
+                    value={replyDrafts[threadKey] ?? ""}
+                    onChange={(e) => setReplyDrafts({ ...replyDrafts, [threadKey]: e.target.value })}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         (e.currentTarget.nextElementSibling as HTMLButtonElement | null)?.click();
                       }
                     }} />
                   <button type="button" className={btnCls}
-                    disabled={!(replyDrafts[studentId] ?? "").trim()}
+                    disabled={!(replyDrafts[threadKey] ?? "").trim()}
                     onClick={() => void act(async () => {
                       await replyAsTeacher({
                         student_id: studentId, teacher_id: profile.id,
-                        group_id: groupId, body: (replyDrafts[studentId] ?? "").trim(),
+                        group_id: groupId, body: (replyDrafts[threadKey] ?? "").trim(),
                       });
-                      setReplyDrafts({ ...replyDrafts, [studentId]: "" });
+                      setReplyDrafts({ ...replyDrafts, [threadKey]: "" });
                     }, "اتبعث الرد ✅")}>
                     ابعت الرد
                   </button>

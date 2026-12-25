@@ -281,8 +281,19 @@ export default function PortalPage() {
                 {(() => {
                   const target = enrollments.find((e) => e.group_id === recipientGroup);
                   const teacherId = target?.portal_groups?.teacher_id;
-                  const thread = messages.filter((m) => m.teacher_id === teacherId);
-                  return thread.length > 0 ? (
+                  const groupLabel = target?.portal_groups
+                    ? `${target.portal_groups.course} · ${target.portal_groups.level} · جروب ${target.portal_groups.name}`
+                    : "الجروب المختار";
+                  const teacherName = teacherId ? teachersById[teacherId]?.name || "مدرس الجروب" : "مدرس الجروب";
+                  // خيط كل جروب لوحده: رسائل الجروب المختار بس (والقديمة من غير جروب تظهر معلمة).
+                  const thread = messages.filter((m) =>
+                    m.group_id ? m.group_id === recipientGroup : m.teacher_id === teacherId);
+                  return (
+                    <>
+                    <p className="mt-3 rounded-xl bg-brand-50 px-4 py-3 font-bold text-navy-900 ring-1 ring-brand-100">
+                      👨‍🏫 أنت بتبعت لـ{teacherName}، مدرسك في {groupLabel}. الرسائل اللي تحت دي خاصة بالجروب ده بس.
+                    </p>
+                    {thread.length > 0 ? (
                     <ul className="mt-4 space-y-2">
                       {thread.map((m) => (
                         <li key={m.id}
@@ -296,12 +307,17 @@ export default function PortalPage() {
                               ? (teacherId ? teachersById[teacherId]?.name || "المدرس" : "المدرس")
                               : "أنت"}
                             {" · "}{new Date(m.created_at).toLocaleString("ar-EG")}
+                            {" · "}{m.group_id ? groupLabel : "رسالة قديمة من غير جروب محدد"}
                           </span>
                           {m.body}
                         </li>
                       ))}
                     </ul>
-                  ) : null;
+                    ) : (
+                      <p className="mt-4 font-medium text-navy-700/85">لسه ما فيش رسائل في {groupLabel}.</p>
+                    )}
+                    </>
+                  );
                 })()}
                 <textarea value={message} onChange={(e) => { setMessage(e.target.value); setSent(false); }}
                   rows={4} placeholder="عندك سؤال أو مشكلة؟ اكتبها لمدرسك هنا…"
