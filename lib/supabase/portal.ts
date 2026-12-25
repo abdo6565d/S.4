@@ -194,7 +194,7 @@ export const fetchTeacherAttendance = () =>
     .order("session_date", { ascending: false }).limit(2000));
 export const fetchTeacherMessages = () =>
   run<PortalMessage[]>(sb().from("portal_messages")
-    .select("*, profiles(name,email)").order("created_at", { ascending: false }));
+    .select("*, profiles!portal_messages_student_id_fkey(name,email)").order("created_at", { ascending: false }));
 export async function replyAsTeacher(input: {
   student_id: string; teacher_id: string; group_id?: string | null; body: string;
 }) {
@@ -221,7 +221,7 @@ export const fetchAllPayments = () =>
   run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
 export const fetchMessages = () =>
   run<PortalMessage[]>(sb().from("portal_messages")
-    .select("*, profiles(name,email)").order("created_at", { ascending: false }));
+    .select("*, profiles!portal_messages_student_id_fkey(name,email)").order("created_at", { ascending: false }));
 
 export async function createStudentProfile(input: {
   email: string; name: string; parent_name: string; parent_phone: string;

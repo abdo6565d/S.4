@@ -39,7 +39,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     if (e.status === "fulfilled") setEnrollments(e.value);
     if (a.status === "fulfilled") setAttendance(a.value);
     if (m.status === "fulfilled") setMessages(m.value);
-    setError([g, e].some((r) => r.status === "rejected")
+    setError([g, e, m].some((r) => r.status === "rejected")
       ? "في بيانات مش قادر أجيبها. جرب تاني، ولو المشكلة فضلت كلم الإدارة."
       : "");
   }, []);
