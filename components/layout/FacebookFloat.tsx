@@ -16,7 +16,7 @@ export default function FacebookFloat() {
   if (pathname?.startsWith("/admin")) return null;
 
   return (
-    <div dir="ltr" className="fixed left-2 top-1/2 z-50 flex -translate-y-1/2 items-center sm:left-3">
+    <div dir="ltr" className="fixed left-2 top-1/2 z-50 flex -translate-y-[calc(50%+34px)] items-center sm:left-3 sm:-translate-y-[calc(50%+38px)]">
       <div className="flex flex-col items-center gap-3">
         <a
           href={MINDIVORA_FACEBOOK}

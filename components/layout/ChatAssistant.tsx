@@ -116,11 +116,11 @@ export default function ChatAssistant() {
   }
 
   return (
-    <div dir={ar ? "rtl" : "ltr"} className="fixed bottom-4 left-4 z-[60] sm:bottom-6 sm:left-6">
+    <div dir={ar ? "rtl" : "ltr"}>
       {open && (
         <section
           aria-label={ar ? "مساعد Mindivora" : "Mindivora assistant"}
-          className="mb-3 flex h-[min(560px,calc(100dvh-120px))] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-3xl bg-[#eef3f8] shadow-2xl ring-1 ring-navy-900/10 [animation:popIn_.3s_ease-out_both]"
+          className="fixed bottom-4 left-4 z-[60] flex h-[min(560px,calc(100dvh-120px))] w-[min(380px,calc(100vw-32px))] flex-col overflow-hidden rounded-3xl bg-[#eef3f8] shadow-2xl ring-1 ring-navy-900/10 [animation:popIn_.3s_ease-out_both] sm:bottom-6 sm:left-6"
         >
           <header className="flex items-center gap-3 bg-navy-900 px-4 py-3 text-white">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
@@ -182,12 +182,21 @@ export default function ChatAssistant() {
       )}
 
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
-        className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-3.5 font-extrabold text-white shadow-[0_10px_28px_rgba(255,106,0,.45)] ring-2 ring-white/80 transition hover:scale-105 hover:bg-brand-600 active:scale-95">
-        <svg viewBox="0 0 24 24" className="h-6 w-6 fill-white" aria-hidden>
-          <path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2Z" />
+        aria-label={ar ? "اسألنا" : "Ask us"} title={ar ? "اسألنا" : "Ask us"}
+        className="group fixed left-2 top-[calc(50%+40px)] z-50 flex h-14 w-14 flex-col items-center justify-center gap-0 rounded-full bg-brand-500 px-1 font-extrabold text-white shadow-lg ring-2 ring-white/80 transition-all duration-300 ease-out hover:translate-x-1.5 hover:scale-105 hover:bg-brand-600 hover:shadow-[0_10px_24px_rgba(255,106,0,.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 active:scale-95 sm:left-3 sm:top-[calc(50%+44px)] sm:h-16 sm:w-16">
+        <svg viewBox="0 0 24 24" className="h-7 w-7 shrink-0 transition-transform duration-300 group-hover:scale-110 sm:h-8 sm:w-8" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <circle cx="12" cy="2.8" r="1.3" fill="white" stroke="none" />
+          <path d="M12 4.1v2.2" />
+          <rect x="4.5" y="6.3" width="15" height="12" rx="4" fill="rgba(255,255,255,.16)" />
+          <path d="M2.8 11v3M21.2 11v3" />
+          <circle cx="9" cy="11.5" r="1.25" fill="white" stroke="none" />
+          <circle cx="15" cy="11.5" r="1.25" fill="white" stroke="none" />
+          <path d="M9.2 15.2c.8.8 1.7 1.2 2.8 1.2s2-.4 2.8-1.2" />
         </svg>
-        {ar ? "اسألنا" : "Ask us"}
-        {!open && <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-xs font-extrabold text-brand-600">1</span>}
+        <span dir={ar ? "rtl" : "ltr"} className="text-center text-[9px] font-extrabold leading-[1.1] sm:text-[10px]">
+          {ar ? "اسألنا" : "Ask us"}
+        </span>
+        {!open && <span className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-xs font-extrabold text-brand-600 shadow">1</span>}
       </button>
     </div>
   );
