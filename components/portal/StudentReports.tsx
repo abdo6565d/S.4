@@ -1,7 +1,9 @@
 "use client";
 /**
- * تقارير الطالب التفاعلية «رحلة تقدمي»: تقرير لكل كورس من كل مدرس
- * بيتعامل معاه، متجمعة وموسومة بالكورس والمدرس. خريطة مستويات
+ * تقارير الطالب التفاعلية «رحلة تقدمي»: الطالب يشوف أحدث تقرير
+ * منشور بس لكل كورس/مدرس — أول ما تقرير شهر جديد يتنشر، اللي قبله
+ * يختفي من عنده تلقائيًا (السجل نفسه ما بيتمسحش: تاريخه الكامل
+ * ثابت عند المدرس والأدمن وفي صفحة «تطوري»). خريطة مستويات
  * (مكتمل/أنت هنا/مقفول)، حلقة تقدم، XP، شارات، مهارات، PDF.
  */
 import { useMemo, useRef, useState } from "react";
@@ -204,12 +206,16 @@ export default function StudentReports({ reports, studentName, teacherNames }: {
   const [openKey, setOpenKey] = useState<string | null>(null);
   // تجميع بالكورس + المدرس: تقرير كل كورس من كل مدرس بيتعامل معاه لوحده.
   const groups = useMemo(() => {
-    const map = new Map<string, StudentReport[]>();
+    // أحدث شهر منشور بس لكل كورس/مدرس؛ القديم يفضل باين لحد ما
+    // تقرير الشهر الجديد يتنشر، وبعدها يختفي من هنا ويعيش في «تطوري».
+    const latest = new Map<string, StudentReport>();
     for (const r of reports) {
+      if (!r.published) continue;
       const key = `${r.course}|${r.teacher_id}`;
-      map.set(key, [...(map.get(key) ?? []), r]);
+      const cur = latest.get(key);
+      if (!cur || r.month > cur.month) latest.set(key, r);
     }
-    return [...map.entries()];
+    return [...latest.entries()].map(([key, r]) => [key, [r]] as [string, StudentReport[]]);
   }, [reports]);
 
   if (!reports.length) {
@@ -237,7 +243,7 @@ export default function StudentReports({ reports, studentName, teacherNames }: {
               </span>
               <span className="flex items-center gap-2 font-extrabold text-brand-600">
                 {unread > 0 && <span className="rounded-full bg-red-500 px-3 py-1 text-sm text-white">{unread} تقرير جديد ✨</span>}
-                {list.length} تقرير {open ? "▲" : "▼"}
+                أحدث تقرير · {first.month} {open ? "▲" : "▼"}
               </span>
             </button>
             {open && list.map((r) => (

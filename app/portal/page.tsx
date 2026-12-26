@@ -348,7 +348,7 @@ export default function PortalPage() {
                 { key: "courses", label: "📚 كورساتي", badge: 0 },
                 ...(profile.show_attendance ? [{ key: "attendance" as const, label: "✅ الحضور والغياب", badge: 0 }] : []),
                 { key: "reports", label: "📋 تقاريري", badge: unreadReports },
-                { key: "progress", label: "📈 تطور الطالب", badge: 0 },
+                { key: "progress", label: "📈 تطوري", badge: 0 },
                 { key: "messages", label: "✉️ رسائل إلى المدرس", badge: unreadCount },
               ] as const).map((item) => (
                 <button key={item.key} type="button" onClick={() => openSection(item.key)}
@@ -534,15 +534,16 @@ export default function PortalPage() {
 
           </>)}
           {section === "progress" && (<>
-          <h2 className="text-2xl font-extrabold text-navy-900">📈 تطور الطالب</h2>
+          <h2 className="text-2xl font-extrabold text-navy-900">📈 تطوري</h2>
           <p className="mt-1 font-medium text-navy-700/85">
-            تطورك في كل كورس شهر بشهر: منحنى مهاراتك ورحلة مستوياتك من أول تقرير لآخر تقرير.
+            مقارنة تطورك في كل كورس شهر بشهر، محفوظة على طول: منحنى مهاراتك ورحلة
+            مستوياتك من أول تقرير لآخر تقرير، حتى لو تقرير الشهر اللي فات اختفى من «تقاريري».
           </p>
           <div className="mt-4">
             <StudentProgress reports={reports}
               studentNameOf={() => profile.name}
               teacherNameOf={(id) => teachersById[id]?.name || "مدرس الكورس"}
-              emptyText="لسه ما فيش تقارير منشورة ليك، فتطورك شهر بشهر هيظهر هنا أول ما مدرسك ينشر أول تقرير 📈" />
+              emptyText="لسه ما فيش تقارير منشورة ليك، فمقارنة تطورك شهر بشهر هتظهر هنا أول ما مدرسك ينشر أول تقرير 📈" />
           </div>
           </>)}
           {section === "messages" && (<>
