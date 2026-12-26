@@ -219,7 +219,7 @@ export default function PortalManager(
         : /payments|schedule|schema cache|does not exist|relation/i.test(raw)
           ? "في جزء من إعداد البورتال لسه ناقص في Supabase. شغل ملف supabase/portal-update-1.sql مرة واحدة في SQL Editor وبعدين جرب تاني."
           : /permission|policy|row-level/i.test(raw)
-            ? "صلاحياتك الحالية مش أدمن، فالحفظ اترفض. سجل خروج وادخل بإيميل الأدمن."
+            ? "صلاحياتك الحالية مش أدمن، فالحفظ اترفض. شغل ملف supabase/fix-expenses-admin.sql مرة واحدة في SQL Editor وبعدين حدّث الصفحة."
             : /[\u0600-\u06FF]/.test(raw) ? raw : "حصلت مشكلة، جرب تاني.");
       return false;
     }
@@ -759,10 +759,9 @@ export default function PortalManager(
               .toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
             const all = teachers.map((t) => teacherMonthStats(t.id, teachersMonth));
             const totalSessions = all.reduce((n, s) => n + s.sessions, 0);
-            const totalStudents = new Set(all.flatMap((s) => [...s.students])).size;
             return (
               <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
-                <span className="font-extrabold text-navy-900">📅 سيشنز وطلاب شهر:</span>
+                <span className="font-extrabold text-navy-900">📅 سيشنز شهر:</span>
                 <input type="month" aria-label="اختيار الشهر"
                   className={`${inputCls} !w-auto !rounded-full !py-2`}
                   value={teachersMonth}
@@ -773,9 +772,6 @@ export default function PortalManager(
                 )}
                 <span className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
                   {label}: {totalSessions} سيشن لكل المدرسين
-                </span>
-                <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
-                  {totalStudents} طالب كانوا معاهم في الشهر ده
                 </span>
               </div>
             );
@@ -810,7 +806,6 @@ export default function PortalManager(
               <thead><tr>
                 <th className={thCls}>المدرس</th><th className={thCls}>الإيميل · الموبايل</th>
                 <th className={thCls}>الجروبات المسؤول عنها</th>
-                <th className={thCls}>طلاب الشهر المختار</th>
                 <th className={thCls}>سيشنز الأسبوع ده</th>
                 <th className={thCls}>سيشنز الشهر المختار</th>
                 <th className={thCls}>سعر السيشن (ج.م)</th>
@@ -855,7 +850,6 @@ export default function PortalManager(
                             </span>
                           )}
                       </td>
-                      <td className={tdCls}><b>{monthStats.students.size}</b> طالب</td>
                       <td className={tdCls}><b>{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b> سيشن</td>
                       <td className={tdCls}><b>{monthStats.sessions}</b> سيشن</td>
                       <td className={`${tdCls} whitespace-nowrap`}>
@@ -1014,7 +1008,7 @@ export default function PortalManager(
                 <table className="w-full min-w-[760px] border-collapse text-[15px]">
                   <thead><tr>
                     <th className={thCls}>المدرس</th><th className={thCls}>سيشنز {labelOf(expensesMonth)}</th>
-                    <th className={thCls}>طلاب الشهر</th><th className={thCls}>سعر السيشن</th>
+                    <th className={thCls}>سعر السيشن</th>
                     <th className={thCls}>المرتب المستحق</th><th className={thCls}>إجراءات</th>
                   </tr></thead>
                   <tbody>
@@ -1030,7 +1024,6 @@ export default function PortalManager(
                         <tr key={t.id}>
                           <td className={tdCls}><span className="font-extrabold">👨‍🏫 {t.name}</span></td>
                           <td className={tdCls}><b>{stats.sessions}</b> سيشن</td>
-                          <td className={tdCls}><b>{stats.students.size}</b> طالب</td>
                           <td className={tdCls}>{rate > 0 ? money(rate) : <span className="text-amber-700">لسه ما اتحددش</span>}</td>
                           <td className={tdCls}><b>{money(stats.sessions * rate)}</b>
                             {paid && <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
@@ -1053,7 +1046,7 @@ export default function PortalManager(
                         </tr>
                         {logOpen && (
                           <tr key={`${t.id}-log`}>
-                            <td className={tdCls} colSpan={6}>
+                            <td className={tdCls} colSpan={5}>
                               <p className="font-extrabold text-navy-900">
                                 📋 سيشنز {t.name} في {labelOf(expensesMonth)} ({log.length} سيشن)
                               </p>

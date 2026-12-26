@@ -97,6 +97,19 @@ create trigger expenses_assign_salary_no
   for each row execute function public.assign_salary_no();
 
 -- ---------- الصلاحيات: الأدمن بس ----------
+-- is_admin بمطابقة قوية (user_id أو الإيميل) عشان الحساب
+-- الأدمن+مدرس معًا يعدي. لو ظهرت رسالة «صلاحياتك الحالية مش أدمن»
+-- شغل supabase/fix-expenses-admin.sql مرة واحدة.
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.profiles
+    where role = 'admin'
+      and (user_id = auth.uid()
+           or lower(trim(email)) = lower(trim(coalesce(auth.jwt() ->> 'email', ''))))
+  );
+$$;
+
 alter table public.expenses enable row level security;
 drop policy if exists "expenses_admin_all" on public.expenses;
 create policy "expenses_admin_all" on public.expenses
