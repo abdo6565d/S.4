@@ -348,12 +348,6 @@ export default function PortalPage() {
                       </div>
                     )}
                   </dl>
-                  {g?.session_link && (
-                    <a href={g.session_link} target="_blank" rel="noreferrer"
-                      className="mt-5 block rounded-full bg-brand-500 py-3.5 text-center text-lg font-extrabold text-white shadow-glow transition hover:bg-brand-600">
-                      🎟️ ادخل الجلسة
-                    </a>
-                  )}
                 </div>
               );
             })}

@@ -120,10 +120,10 @@ export default function PortalManager(
   const [editingStudent, setEditingStudent] = useState<Profile | null>(null);
   const [groupForm, setGroupForm] = useState({
     id: "", name: "", course: COURSES[0].title, level: `Level 1 — ${COURSES[0].levels[0].title}`,
-    schedule: [{ day: "السبت", time: "17:00" }] as ScheduleSlot[], session_link: "",
+    schedule: [{ day: "السبت", time: "17:00" }] as ScheduleSlot[],
     teacher_id: "",
   });
-  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
+  const [openGroupMenu, setOpenGroupMenu] = useState("");
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "" });
   const [payForm, setPayForm] = useState({ id: "", enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "", payment_type: "monthly" as "monthly" | "session", session_date: "", sessions_count: "1" });
   const [paymentsMonth, setPaymentsMonth] = useState(currentMonth());
@@ -317,7 +317,7 @@ export default function PortalManager(
     setGroupForm({
       id: "", name: "", course: COURSES[0].title,
       level: `Level 1 — ${COURSES[0].levels[0].title}`,
-      schedule: [{ day: "السبت", time: "17:00" }], session_link: "", teacher_id: "",
+      schedule: [{ day: "السبت", time: "17:00" }], teacher_id: "",
     });
   }
   function editGroup(g: PortalGroup) {
@@ -332,7 +332,7 @@ export default function PortalManager(
     setGroupForm({
       id: g.id, name: g.name, course, level,
       schedule: schedule.length ? schedule : [{ day: "السبت", time: "17:00" }],
-      session_link: g.session_link, teacher_id: g.teacher_id ?? "",
+      teacher_id: g.teacher_id ?? "",
     });
     setModal("group");
   }
@@ -792,7 +792,7 @@ export default function PortalManager(
             <thead><tr>
               <th className={thCls}>الجروب</th><th className={thCls}>الكورس · الليفل</th>
               <th className={thCls}>المدرس المسؤول</th><th className={thCls}>المواعيد</th>
-              <th className={thCls}>الطلاب</th><th className={thCls}>لينك السيشن</th>
+              <th className={thCls}>الطلاب</th>
               <th className={thCls}>إجراءات</th>
             </tr></thead>
             <tbody>
@@ -849,21 +849,6 @@ export default function PortalManager(
                           style={{ width: `${Math.min(100, (count / 6) * 100)}%` }} />
                       </span>
                     </td>
-                    <td className={tdCls}>
-                      {g.session_link
-                        ? <span className={chip("bg-blue-50 text-blue-700 ring-blue-200")}>🔗 موجود وظاهر للطلاب ✅</span>
-                        : <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما اتحطش</span>}
-                      <span className="mt-1.5 flex items-center gap-1.5">
-                        <input dir="ltr" className={`${inputCls} !w-44 !py-1.5 text-left text-sm`}
-                          placeholder="رابط جلسة الجروب"
-                          value={linkDrafts[g.id] ?? g.session_link}
-                          onChange={(e) => setLinkDrafts({ ...linkDrafts, [g.id]: e.target.value })} />
-                        <button type="button" className={smallCls}
-                          onClick={() => void act(async () => {
-                            await saveGroup({ id: g.id, name: g.name, session_link: (linkDrafts[g.id] ?? g.session_link).trim() });
-                          }, "اتحفظ رابط الجلسة، وهيظهر لكل طلاب الجروب 🎟️")}>احفظ</button>
-                      </span>
-                    </td>
                     <td className={`${tdCls} whitespace-nowrap`}>
                       <button type="button" className={smallCls} onClick={() => editGroup(g)}>✏️ تعديل</button>{" "}
                       <button type="button" className={`${smallCls} text-red-600`}
@@ -873,7 +858,7 @@ export default function PortalManager(
                 );
               })}
               {groups.length === 0 && (
-                <tr><td className={tdCls} colSpan={7}>لسه ما فيش جروبات — دوس «＋ إضافة جروب».</td></tr>
+                <tr><td className={tdCls} colSpan={6}>لسه ما فيش جروبات — دوس «＋ إضافة جروب».</td></tr>
               )}
             </tbody>
           </table>
@@ -890,8 +875,8 @@ export default function PortalManager(
           <table className="w-full min-w-[900px] border-collapse text-[15px]">
             <thead><tr>
               <th className={thCls}>الطالب</th><th className={thCls}>الجروبات المشترك فيها</th>
-              <th className={thCls}>موبايل ولي الأمر</th><th className={thCls}>الاشتراك الشهري</th>
-              <th className={thCls}>حالة دفع {monthLabel}</th><th className={thCls}>الظهور</th>
+              <th className={thCls}>ولي الأمر</th><th className={thCls}>الاشتراك الشهري</th>
+              <th className={thCls}>الظهور</th>
               <th className={thCls}>إجراءات</th>
             </tr></thead>
             <tbody>
@@ -916,15 +901,23 @@ export default function PortalManager(
                           <span className={groupListCls}>
                             {mine.map((e) => (
                               <span key={e.id} className="flex flex-col items-stretch gap-1">
-                                <span className={groupItemCls}>
-                                  👥 {e.portal_groups?.course} — {e.portal_groups?.name}
-                                </span>
-                                <button type="button" className={`${smallCls} text-red-600`}
-                                  onClick={() => {
-                                    setExitTarget(e);
-                                    setExitForm({ month: currentMonth(), reason: "خلصت المستوى ورفضت المستوى اللي بعده", other: "" });
-                                    setModal("exit");
-                                  }}>🚪 إخراج من الجروب</button>
+                                <button type="button" aria-expanded={openGroupMenu === e.id}
+                                  className={`${groupItemCls} justify-between text-start transition hover:bg-brand-100`}
+                                  onClick={() => setOpenGroupMenu(openGroupMenu === e.id ? "" : e.id)}>
+                                  <span>👥 {e.portal_groups?.course} — {e.portal_groups?.name}</span>
+                                  <span aria-hidden="true">▾</span>
+                                </button>
+                                {openGroupMenu === e.id && (
+                                  <span className="flex flex-col items-stretch rounded-2xl bg-white p-1.5 ring-1 ring-navy-100">
+                                    <button type="button" className={`${smallCls} text-start text-red-600`}
+                                      onClick={() => {
+                                        setOpenGroupMenu("");
+                                        setExitTarget(e);
+                                        setExitForm({ month: currentMonth(), reason: "خلصت المستوى ورفضت المستوى اللي بعده", other: "" });
+                                        setModal("exit");
+                                      }}>🚪 إخراج من الجروب</button>
+                                  </span>
+                                )}
                               </span>
                             ))}
                           </span>
@@ -946,26 +939,10 @@ export default function PortalManager(
                       </span>
                     </td>
                     <td className={tdCls}>
-                      {s.parent_name && <span className="block font-medium">{s.parent_name}</span>}
-                      <span dir="ltr" className="font-medium text-navy-700/80">{s.parent_phone || "—"}</span>
+                      <span className="block font-extrabold">{s.parent_name || "—"}</span>
+                      <span dir="ltr" className="block font-medium text-navy-700/80">{s.parent_phone || "—"}</span>
                     </td>
                     <td className={tdCls}>{mine.length ? `${monthly.toLocaleString("ar-EG")} ج.م` : "—"}</td>
-                    <td className={tdCls}>
-                      {mine.length === 0 ? "—" : (
-                        <span className="flex min-w-44 flex-col items-stretch gap-1.5">
-                          {mine.map((e) => {
-                            const agg = monthAggregate(e.id, month);
-                            return (
-                              <span key={e.id} className="flex items-center whitespace-nowrap">
-                                <span className="text-sm font-medium text-navy-700/75">{e.portal_groups?.name}:</span>
-                                {agg ? payChip(agg.status, agg.paid, agg.due)
-                                  : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
-                              </span>
-                            );
-                          })}
-                        </span>
-                      )}
-                    </td>
                     <td className={`${tdCls} whitespace-nowrap`}>
                       <label className="flex items-center gap-1.5 font-bold">
                         <input type="checkbox" checked={s.show_payment}
@@ -994,7 +971,7 @@ export default function PortalManager(
                 );
               })}
               {students.length === 0 && (
-                <tr><td className={tdCls} colSpan={7}>لسه ما فيش طلاب — دوس «＋ إضافة طالب».</td></tr>
+                <tr><td className={tdCls} colSpan={6}>لسه ما فيش طلاب — دوس «＋ إضافة طالب».</td></tr>
               )}
             </tbody>
           </table>
@@ -1296,10 +1273,6 @@ export default function PortalManager(
               ➕ ضيف يوم تاني
             </button>
           </div>
-          <input className={`${inputCls} mt-4 text-left`} dir="ltr"
-            placeholder="رابط الجلسة (اختياري دلوقتي — تقدر تحطه بعدين من جدول الجروبات)"
-            value={groupForm.session_link}
-            onChange={(e) => setGroupForm({ ...groupForm, session_link: e.target.value })} />
           {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
           <div className="mt-5 flex gap-2">
             <button type="button" className={`${btnCls} flex-1`} disabled={!groupForm.name.trim()}
@@ -1311,7 +1284,6 @@ export default function PortalManager(
                     schedule: groupForm.schedule,
                     days: groupForm.schedule.map((s) => s.day).join("، "),
                     session_time: groupForm.schedule[0] ? formatTime(groupForm.schedule[0].time) : "",
-                    session_link: groupForm.session_link.trim(),
                     teacher_id: groupForm.teacher_id || null,
                   });
                   if (!saved.scheduleSaved || !saved.teacherSaved) {

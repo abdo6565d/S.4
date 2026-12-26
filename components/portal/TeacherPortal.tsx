@@ -212,12 +212,6 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
                   ? "لسه ما فيش طلاب"
                   : studentsOf(g.id).map((e) => e.profiles?.name || "طالب").join("، ")}
               </p>
-              {g.session_link && (
-                <a href={g.session_link} target="_blank" rel="noreferrer"
-                  className="mt-4 block rounded-full bg-brand-500 py-3 text-center font-extrabold text-white shadow-glow transition hover:bg-brand-600">
-                  🎟️ ادخل الجلسة
-                </a>
-              )}
             </div>
           ))}
         </div>
