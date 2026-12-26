@@ -107,6 +107,7 @@ export default function PortalManager(
   const [groupQ, setGroupQ] = useState("");
   const [studentQ, setStudentQ] = useState("");
   const [teacherQ, setTeacherQ] = useState("");
+  const [teachersMonth, setTeachersMonth] = useState(currentMonth());
   const [activityQ, setActivityQ] = useState("");
   const [activityMonth, setActivityMonth] = useState("");
   const [payQ, setPayQ] = useState("");
@@ -286,6 +287,43 @@ export default function PortalManager(
       if (owner === teacherId) seen.add(`${gid}|${a.session_date}`);
     }
     return seen.size;
+  }, [attendance, enrollments, groups]);
+  /**
+   * إحصائيات مدرس في شهر معين: السيشنز اللي علّم حضورها في الشهر ده
+   * (جروب + تاريخ)، والطلاب اللي كانوا معاه في الشهر ده — من حضور
+   * متعلم باسمه أو اشتراك في جروب من جروباته كان شغال في الشهر ده.
+   */
+  const teacherMonthStats = useCallback((teacherId: string, m: string) => {
+    const groupOf = new Map(enrollments.map((e) => [e.id, e.group_id]));
+    const teacherOfGroup = new Map(groups.map((g) => [g.id, g.teacher_id]));
+    const sessions = new Set<string>();
+    const sessionsByGroup = new Map<string, Set<string>>();
+    const studentsInMonth = new Set<string>();
+    for (const a of attendance) {
+      if (!a.session_date.startsWith(m)) continue;
+      const gid = groupOf.get(a.enrollment_id);
+      if (!gid) continue;
+      const owner = a.teacher_id ?? teacherOfGroup.get(gid);
+      if (owner !== teacherId) continue;
+      sessions.add(`${gid}|${a.session_date}`);
+      if (!sessionsByGroup.has(gid)) sessionsByGroup.set(gid, new Set());
+      sessionsByGroup.get(gid)!.add(a.session_date);
+      studentsInMonth.add(a.student_id);
+    }
+    const myGroupIds = new Set(groups.filter((g) => g.teacher_id === teacherId).map((g) => g.id));
+    for (const e of enrollments) {
+      if (!myGroupIds.has(e.group_id)) continue;
+      const joinedMonth = (e.created_at || "").slice(0, 7);
+      const endedMonth = e.ended_month ?? (e.status === "ended" ? (e.ended_at || "").slice(0, 7) : "");
+      if (joinedMonth && joinedMonth > m) continue;
+      if (endedMonth && endedMonth < m) continue;
+      studentsInMonth.add(e.student_id);
+    }
+    return {
+      sessions: sessions.size,
+      students: studentsInMonth,
+      groupSessions: (gid: string) => sessionsByGroup.get(gid)?.size ?? 0,
+    };
   }, [attendance, enrollments, groups]);
   const today = new Date();
   const weekStart = new Date(today);
@@ -667,6 +705,32 @@ export default function PortalManager(
             الوقت: عيّن صفة المدرس أو الأدمن أو شيلها من هنا، والتعيين قرارك أنت.
           </p>
           {(() => {
+            const label = new Date(`${teachersMonth}-01T00:00:00`)
+              .toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+            const all = teachers.map((t) => teacherMonthStats(t.id, teachersMonth));
+            const totalSessions = all.reduce((n, s) => n + s.sessions, 0);
+            const totalStudents = new Set(all.flatMap((s) => [...s.students])).size;
+            return (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+                <span className="font-extrabold text-navy-900">📅 سيشنز وطلاب شهر:</span>
+                <input type="month" aria-label="اختيار الشهر"
+                  className={`${inputCls} !w-auto !rounded-full !py-2`}
+                  value={teachersMonth}
+                  onChange={(e) => setTeachersMonth(e.target.value || currentMonth())} />
+                {teachersMonth !== currentMonth() && (
+                  <button type="button" className={smallCls}
+                    onClick={() => setTeachersMonth(currentMonth())}>الشهر الحالي</button>
+                )}
+                <span className={chip("bg-brand-50 text-brand-700 ring-brand-100")}>
+                  {label}: {totalSessions} سيشن لكل المدرسين
+                </span>
+                <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
+                  {totalStudents} طالب كانوا معاهم في الشهر ده
+                </span>
+              </div>
+            );
+          })()}
+          {(() => {
             const candidates = [...admins, ...students]
               .filter((c) => !isTeacherProfile(c));
             return candidates.length > 0 && (
@@ -695,16 +759,16 @@ export default function PortalManager(
             <table className="w-full min-w-[820px] border-collapse text-[15px]">
               <thead><tr>
                 <th className={thCls}>المدرس</th><th className={thCls}>الإيميل · الموبايل</th>
-                <th className={thCls}>الجروبات المسؤول عنها</th><th className={thCls}>عدد الطلاب</th>
-                <th className={thCls}>سيشنز الأسبوع ده</th><th className={thCls}>سيشنز الشهر ده</th>
+                <th className={thCls}>الجروبات المسؤول عنها</th>
+                <th className={thCls}>طلاب الشهر المختار</th>
+                <th className={thCls}>سيشنز الأسبوع ده</th>
+                <th className={thCls}>سيشنز الشهر المختار</th>
                 <th className={thCls}>إجراءات</th>
               </tr></thead>
               <tbody>
                 {teachers.filter((t) => match(teacherQ, t.name, t.email, t.parent_phone)).map((t) => {
                   const myGroups = groups.filter((g) => g.teacher_id === t.id);
-                  const myStudents = new Set(activeEnrollments
-                    .filter((e) => myGroups.some((g) => g.id === e.group_id))
-                    .map((e) => e.student_id)).size;
+                  const monthStats = teacherMonthStats(t.id, teachersMonth);
                   return (
                     <tr key={t.id}>
                       <td className={`${tdCls} min-w-48`}>
@@ -733,15 +797,16 @@ export default function PortalManager(
                                   👥 {g.course} — {g.name}
                                   <span className="ms-auto text-xs font-bold text-brand-700/70">
                                     {activeEnrollments.filter((e) => e.group_id === g.id).length} طالب
+                                    {" · "}{monthStats.groupSessions(g.id)} سيشن في الشهر
                                   </span>
                                 </span>
                               ))}
                             </span>
                           )}
                       </td>
-                      <td className={tdCls}><b>{myStudents}</b> طالب</td>
+                      <td className={tdCls}><b>{monthStats.students.size}</b> طالب</td>
                       <td className={tdCls}><b>{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b> سيشن</td>
-                      <td className={tdCls}><b>{sessionsTaught(t.id, monthStart, monthEnd)}</b> سيشن</td>
+                      <td className={tdCls}><b>{monthStats.sessions}</b> سيشن</td>
                       <td className={`${tdCls} whitespace-nowrap`}>
                         <button type="button" className={smallCls}
                           onClick={() => {
@@ -773,8 +838,11 @@ export default function PortalManager(
             </table>
           </div>
           <p className="mt-3 text-sm font-medium text-navy-700/75">
-            عدد السيشنز من جلسات الحضور اللي كل مدرس علّمها في بورتاله — جاهز لحساب
-            المرتب آخر الشهر. حساب المرتب (بالسيشن ولا شهري) لسه ما اتقررش، فالمعروض العدد بس.
+            عدد السيشنز من جلسات الحضور اللي كل مدرس علّمها في بورتاله في الشهر
+            المختار فوق — اختار أي شهر تشوف عمل فيه كام سيشن وكان معاه كام طالب
+            (طلاب جروباته الشغالين في الشهر ده أو اللي اتعلم لهم حضور معاه).
+            جاهز لحساب المرتب آخر الشهر؛ حساب المرتب (بالسيشن ولا شهري) لسه ما
+            اتقررش، فالمعروض العدد بس.
           </p>
         </section>
       )}
