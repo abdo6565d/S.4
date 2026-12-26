@@ -24,7 +24,11 @@ const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
 const btnCls = "rounded-full bg-brand-500 px-6 py-2.5 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50";
 const ghostCls = "rounded-full bg-white px-4 py-2 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
 const smallCls = "rounded-[0.65rem] bg-white px-2.5 py-1 text-sm font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400";
-const chip = (tone: string) => `ms-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${tone}`;
+const chip = (tone: string) => `ms-2 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-extrabold ring-1 ${tone}`;
+/** بادج الدور: حبة واحدة في سطر واحد دايمًا، ما بتتكسرش على سطرين أبدًا. */
+const roleBadge = (tone: string, label: string) => (
+  <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-extrabold leading-none ring-1 ${tone}`}>{label}</span>
+);
 /** قائمة جروبات مرتبة: كل جروب في سطر لوحده تحت اللي قبله، محاذاة ثابتة. */
 const groupListCls = "flex min-w-52 flex-col items-stretch gap-1.5";
 const groupItemCls = "flex items-center gap-1.5 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1 text-[13px] font-extrabold text-brand-700 ring-1 ring-brand-100";
@@ -453,12 +457,17 @@ export default function PortalManager(
                     .map((e) => e.student_id)).size;
                   return (
                     <tr key={t.id}>
-                      <td className={tdCls}>
-                        <span className="font-extrabold">👨‍🏫 {t.name}</span>
-                        {t.role === "admin" && <span className={chip("bg-violet-50 text-violet-700 ring-violet-200")}>🛡️ أدمن + مدرس</span>}
-                        {t.role === "student" && <span className={chip("bg-sky-50 text-sky-700 ring-sky-200")}>🎓 طالب + مدرس</span>}
-                        {!t.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
-                        <span className="mt-1 block">{passwordCell(t.id)}</span>
+                      <td className={`${tdCls} min-w-48`}>
+                        <span className="flex flex-col items-start gap-1.5">
+                          <span className="font-extrabold">👨‍🏫 {t.name}</span>
+                          <span className="flex flex-nowrap items-center gap-1.5">
+                            {t.role === "admin" && roleBadge("bg-violet-50 text-violet-700 ring-violet-200", "🛡️ أدمن + مدرس")}
+                            {t.role === "student" && roleBadge("bg-sky-50 text-sky-700 ring-sky-200", "🎓 طالب + مدرس")}
+                            {t.role !== "admin" && t.role !== "student" && roleBadge("bg-brand-50 text-brand-700 ring-brand-100", "👨‍🏫 مدرس بس")}
+                            {!t.user_id && roleBadge("bg-amber-50 text-amber-700 ring-amber-200", "لسه ما دخلش أول مرة")}
+                          </span>
+                          {passwordCell(t.id)}
+                        </span>
                       </td>
                       <td className={tdCls}>
                         <span dir="ltr" className="font-medium text-navy-700/80">{t.email}</span>
@@ -644,7 +653,7 @@ export default function PortalManager(
                   <tr key={s.id}>
                     <td className={tdCls}>
                       <span className="font-extrabold">{s.name}</span>
-                      {isTeacherProfile(s) && <span className={chip("bg-sky-50 text-sky-700 ring-sky-200")}>👨‍🏫 مدرس كمان</span>}
+                      {isTeacherProfile(s) && roleBadge("bg-sky-50 text-sky-700 ring-sky-200", "🎓 طالب + مدرس")}
                       {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
                       <span dir="ltr" className="block text-sm font-medium text-navy-700/70">{s.email}</span>
                       <span className="mt-1 block">{passwordCell(s.id)}</span>
