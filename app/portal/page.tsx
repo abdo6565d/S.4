@@ -15,10 +15,12 @@ import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
   fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
   fetchMyMessages, fetchProfilesByIds, markMyMessagesRead, isTeacherProfile,
+  fetchMyReports, markMyReportsRead,
   currentMonth, formatTime, groupSchedule, isActiveEnrollment,
-  type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
+  type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage, type StudentReport,
 } from "@/lib/supabase/portal";
 import TeacherPortal from "@/components/portal/TeacherPortal";
+import StudentReports from "@/components/portal/StudentReports";
 import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
@@ -39,6 +41,8 @@ export default function PortalPage() {
   /** العرض الحالي بعد الدخول — الحساب المزدوج يقدر يبدل بينهم. */
   const [view, setView] = useState<"student" | "teacher" | "admin">("student");
   const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [reports, setReports] = useState<StudentReport[]>([]);
+  const knownReportIds = useRef<Set<string> | null>(null);
   const [teachersById, setTeachersById] = useState<Record<string, Profile>>({});
   const [recipientGroup, setRecipientGroup] = useState("");
   const [lastSeenAt, setLastSeenAt] = useState<string | null>(null);
@@ -96,15 +100,17 @@ export default function PortalPage() {
         : p.role === "admin" ? "admin" : "teacher";
       setView(nextView);
       if (nextView === "student") {
-        const [enr, att, pay, msgs] = await Promise.all([
+        const [enr, att, pay, msgs, reps] = await Promise.all([
           fetchMyEnrollments(), fetchMyAttendance(),
           fetchMyPayments().catch(() => [] as Payment[]),
           fetchMyMessages().catch(() => [] as PortalMessage[]),
+          fetchMyReports().catch(() => [] as StudentReport[]),
         ]);
         setEnrollments(enr); setAttendance(att); setPayments(pay); setMessages(msgs);
+        setReports(reps); knownReportIds.current = new Set(reps.map((r) => r.id));
         knownMessageIds.current = new Set(msgs.map((m) => m.id));
         try { setLastSeenAt(localStorage.getItem(`mindivora-portal-last-seen-${p.id}`)); } catch { setLastSeenAt(null); }
-        const teacherIds = enr.map((e) => e.portal_groups?.teacher_id ?? "").filter(Boolean);
+        const teacherIds = [...enr.map((e) => e.portal_groups?.teacher_id ?? ""), ...reps.map((r) => r.teacher_id)].filter(Boolean);
         const teacherProfiles = await fetchProfilesByIds(teacherIds).catch(() => [] as Profile[]);
         setTeachersById(Object.fromEntries(teacherProfiles.map((t) => [t.id, t])));
         const firstWithTeacher = enr.find((e) => e.portal_groups?.teacher_id);
@@ -139,6 +145,16 @@ export default function PortalPage() {
         if (fresh.length) {
           if (messagesVisible.current) markMessagesSeen(msgs, profile.id);
           else setToast(fresh.length === 1 ? "وصلتك رسالة جديدة من مدرسك" : `وصلك ${fresh.length} رسائل جديدة من مدرسك`);
+        }
+        const reps = await fetchMyReports().catch(() => null);
+        if (reps) {
+          const knownR = knownReportIds.current;
+          const freshR = knownR ? reps.filter((r) => !knownR.has(r.id)) : [];
+          knownReportIds.current = new Set(reps.map((r) => r.id));
+          setReports(reps);
+          if (freshR.length) {
+            setToast(`📋 وصلك تقرير تقدم جديد في ${freshR[0].course} من مدرسك!`);
+          }
         }
       } catch { /* هنحاول تاني في اللفة الجاية */ }
     };
@@ -259,7 +275,25 @@ export default function PortalPage() {
           أهلًا {profile.name || "بيك"} 👋
         </h1>
         {view === "student" && (
-          <NotificationBell unread={unreadCount} onClick={openMessages} />
+          <span className="flex items-center gap-2">
+            <button type="button"
+              className="relative rounded-full bg-brand-500 px-5 py-2.5 font-extrabold text-white transition hover:bg-brand-600"
+              onClick={() => {
+                document.getElementById("portal-reports")?.scrollIntoView({ behavior: "smooth" });
+                if (reports.some((r) => !r.student_read)) {
+                  setReports(reports.map((r) => ({ ...r, student_read: true })));
+                  void markMyReportsRead().catch(() => undefined);
+                }
+              }}>
+              📋 تقاريري
+              {reports.filter((r) => !r.student_read).length > 0 && (
+                <span className="absolute -top-2 -start-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-extrabold text-white ring-2 ring-white">
+                  {reports.filter((r) => !r.student_read).length}
+                </span>
+              )}
+            </button>
+            <NotificationBell unread={unreadCount} onClick={openMessages} />
+          </span>
         )}
         {isTeacherProfile(profile) && profile.role === "student" && (
           <button onClick={() => setView(view === "teacher" ? "student" : "teacher")}
@@ -406,6 +440,22 @@ export default function PortalPage() {
                   })}
             </>
           )}
+
+          <h2 id="portal-reports" className="mt-10 scroll-mt-6 text-2xl font-extrabold text-navy-900">
+            📋 تقاريري
+            {reports.filter((r) => !r.student_read).length > 0 && (
+              <span className="ms-2 rounded-full bg-red-500 px-3 py-1 text-sm font-extrabold text-white">
+                {reports.filter((r) => !r.student_read).length} جديد ✨
+              </span>
+            )}
+          </h2>
+          <p className="mt-1 font-medium text-navy-700/85">
+            تقرير تقدمك الشهري من كل مدرس في كل كورس أنت فيه، مرسوم كرحلة مستويات.
+          </p>
+          <div className="mt-4">
+            <StudentReports reports={reports} studentName={profile.name}
+              teacherNames={Object.fromEntries(Object.values(teachersById).map((t) => [t.id, t.name]))} />
+          </div>
 
           <h2 id="portal-messages" className="mt-10 scroll-mt-6 text-2xl font-extrabold text-navy-900">
             ✉️ رسائل إلى المدرس

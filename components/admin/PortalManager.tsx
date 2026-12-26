@@ -26,6 +26,7 @@ import {
   downloadSalaryInvoicePdf, downloadSalaryInvoicePng, salaryInvoiceId,
   type SalaryInvoiceData,
 } from "@/lib/invoice";
+import AdminReports from "@/components/admin/AdminReports";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-3.5 py-2.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -739,6 +740,7 @@ export default function PortalManager(
           </section>
         );
       })()}
+      {section === "activity" && <div className="mt-6"><AdminReports /></div>}
 
       {section === "teachers" && (
         <section className={cardCls}>

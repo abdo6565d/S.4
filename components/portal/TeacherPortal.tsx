@@ -14,6 +14,7 @@ import {
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
 } from "@/lib/supabase/portal";
 import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
+import TeacherReports from "@/components/portal/TeacherReports";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -166,7 +167,13 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <p className="font-extrabold text-navy-900">👨‍🏫 بورتال المدرس</p>
-        <NotificationBell unread={unread} onClick={openMessages} />
+        <span className="flex items-center gap-2">
+          <button type="button" className={btnCls}
+            onClick={() => document.getElementById("portal-reports")?.scrollIntoView({ behavior: "smooth" })}>
+            📋 تقارير الطلاب
+          </button>
+          <NotificationBell unread={unread} onClick={openMessages} />
+        </span>
       </div>
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
@@ -276,6 +283,9 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
             )
         )}
       </section>
+
+      {/* ---------- تقارير الطلاب الشهرية ---------- */}
+      <TeacherReports profile={profile} groups={groups} enrollments={enrollments} attendance={attendance} />
 
       {/* ---------- رسائل الطلاب ---------- */}
       <section id="portal-messages" className={`${cardCls} scroll-mt-6`}>

@@ -687,3 +687,65 @@ export async function markAttendanceBulk(rows: {
     .upsert(rows, { onConflict: "enrollment_id,session_date" });
   if (error) throw error;
 }
+
+/* ---------- تقارير تقدم الطلاب الشهرية (تحديث 10) ---------- */
+export interface ReportSkill { name: string; score: number }
+export interface StudentReport {
+  id: string; student_id: string; teacher_id: string;
+  group_id: string | null; enrollment_id: string | null;
+  course: string; level_label: string;
+  level_number: number; total_levels: number;
+  month: string; skills: ReportSkill[];
+  strengths: string; improve: string;
+  project_progress: number; project_note: string;
+  comment: string; next_steps: string;
+  attendance_present: number; attendance_total: number;
+  published: boolean; student_read: boolean;
+  created_at: string; updated_at: string;
+}
+/** مهارات افتراضية لكل كورس — المدرس يقيّمها بالنجوم (1..5). */
+export function defaultSkillsForCourse(course: string): ReportSkill[] {
+  const c = (course || "").toLowerCase();
+  const names = c.includes("robot")
+    ? ["فهم الدوائر والإلكترونيات", "البرمجة", "حل المشكلات", "بناء المشروع", "الالتزام والحضور"]
+    : c.includes("game")
+    ? ["تصميم اللعبة", "البرمجة", "الإبداع", "حل المشكلات", "الالتزام والحضور"]
+    : c.includes("mobile")
+    ? ["تصميم التطبيق", "البرمجة", "تجربة المستخدم", "حل المشكلات", "الالتزام والحضور"]
+    : c.includes("web")
+    ? ["بناء الصفحات", "التصميم والتنسيق", "البرمجة", "حل المشكلات", "الالتزام والحضور"]
+    : c.includes("3d")
+    ? ["التصميم ثلاثي الأبعاد", "الدقة والمقاسات", "الإبداع", "حل المشكلات", "الالتزام والحضور"]
+    : ["الفهم", "التطبيق العملي", "الإبداع", "حل المشكلات", "الالتزام والحضور"];
+  return names.map((name) => ({ name, score: 3 }));
+}
+/** تقارير الطالب المنشورة — من كل كورس وكل مدرس بيتعامل معاه. */
+export const fetchMyReports = () =>
+  run<StudentReport[]>(sb().from("student_reports").select("*")
+    .order("month", { ascending: false }).order("created_at", { ascending: false }));
+/** تقارير المدرس اللي كتبها (RLS بيقصرها على تقاريره لطلاب جروباته). */
+export const fetchTeacherReports = () =>
+  run<StudentReport[]>(sb().from("student_reports").select("*")
+    .order("month", { ascending: false }).order("created_at", { ascending: false }));
+export async function saveReport(input: Omit<StudentReport, "id" | "created_at" | "updated_at"> & { id?: string }) {
+  const { id, ...payload } = input;
+  const body = { ...payload, updated_at: new Date().toISOString() };
+  const { error } = id
+    ? await sb().from("student_reports").update(body).eq("id", id)
+    : await sb().from("student_reports").insert(body);
+  if (error) {
+    const msg = (error as { message?: string }).message ?? "";
+    if (/student_reports|relation|schema cache/i.test(msg)) {
+      throw new Error("تقارير الطلاب محتاجة ملف supabase/portal-update-10.sql يتشغل مرة واحدة في SQL Editor.");
+    }
+    throw error;
+  }
+}
+export async function deleteReport(id: string) {
+  const { error } = await sb().from("student_reports").delete().eq("id", id);
+  if (error) throw error;
+}
+export async function markMyReportsRead(): Promise<void> {
+  const { error } = await sb().rpc("mark_my_reports_read");
+  if (error) throw error;
+}
