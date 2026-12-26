@@ -15,7 +15,7 @@ import {
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   exitEnrollment, reactivateEnrollment, isActiveEnrollment, paymentTypeLabel,
   formatInvoiceId, invoiceIdMatches, looksLikeInvoiceQuery, courseKeyOf,
-  savePayment, deletePayment, saveExpense, deleteExpense,
+  savePayment, deletePayment, saveExpense, deleteExpense, fetchTeacherReports,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
   type Profile, type PortalGroup, type Enrollment, type EnrollmentEvent, type AttendanceRow,
@@ -1103,7 +1103,32 @@ export default function PortalManager(
                   )}
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" className={btnCls} disabled={salaryCalc.amount <= 0}
-                      onClick={() => {
+                      onClick={() => { void (async () => {
+                        // بوابة المرتب: تقارير المدرس الشهرية لازم تكتمل الأول.
+                        try {
+                          const reps = await fetchTeacherReports();
+                          const myGroupIds = new Set(groups
+                            .filter((g) => g.teacher_id === salaryCalc.teacherId).map((g) => g.id));
+                          const expected = enrollments.filter((e) =>
+                            isActiveEnrollment(e) && myGroupIds.has(e.group_id));
+                          const missing = expected.filter((e) => !reps.some((r) =>
+                            r.enrollment_id === e.id && r.month === salaryCalc.month && r.published));
+                          if (missing.length > 0) {
+                            const names = missing.map((e) => {
+                              const g = groups.find((x) => x.id === e.group_id);
+                              const st = students.find((x) => x.id === e.student_id)?.name || "طالب";
+                              return `• ${st} — ${g?.course ?? ""} · جروب ${g?.name ?? ""}`;
+                            }).join("\n");
+                            if (!window.confirm(
+                              `⚠️ تقارير «${salaryCalc.teacherName}» لشهر ${labelOf(salaryCalc.month)} لسه ناقصة: ` +
+                              `${missing.length} من ${expected.length} تقرير ما اتنشروش:\n${names}\n\n` +
+                              `الأفضل المدرس يخلص تقاريره الأول. تدفع المرتب برضه؟`)) return;
+                          }
+                        } catch {
+                          if (!window.confirm(
+                            "⚠️ ما قدرتش أتحقق من اكتمال تقارير المدرس (جدول التقارير لسه مش متفعل؟ " +
+                            "شغل supabase/portal-update-10.sql). تدفع المرتب برضه؟")) return;
+                        }
                         const dup = expenses.some((x) => x.kind === "salary"
                           && x.teacher_id === salaryCalc.teacherId
                           && x.salary_month === salaryCalc.month);
@@ -1122,7 +1147,7 @@ export default function PortalManager(
                           });
                           setSalaryCalc(null);
                         }, `اتسجل مرتب «${salaryCalc.teacherName}» كنفقة ✅`);
-                      }}>💸 ادفعها كنفقة</button>
+                      })(); }}>💸 ادفعها كنفقة</button>
                     <button type="button" className={ghostCls} onClick={() => setSalaryCalc(null)}>إلغاء</button>
                   </div>
                 </div>
