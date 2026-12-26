@@ -2,7 +2,9 @@
 /**
  * بورتال المدرس: جروباته المتعينة له وطلابها، تعليم الحضور والغياب
  * لكل سيشن، ورسائل طلابه والرد عليها. ما يشوفش دفع ولا حجوزات
- * ولا جروبات مش بتاعته (RLS في Supabase بيقصر كل حاجة على جروباته).
+ * ولا جروبات مش بتاعته. RLS بيقصر المدرس العادي على جروباته،
+ * والحساب الأدمن+مدرس بنفلتر له هنا على جروباته هو بس (تحديث 5)
+ * عشان بورتال المدرس ما يبقاش نسخة من الأدمن.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -38,17 +40,29 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
       fetchTeacherGroups(), fetchTeacherEnrollments(),
       fetchTeacherAttendance(), fetchTeacherMessages(),
     ]);
-    if (g.status === "fulfilled") setGroups(g.value);
-    if (e.status === "fulfilled") setEnrollments(e.value);
-    if (a.status === "fulfilled") setAttendance(a.value);
+    // فلترة على جروباتي أنا بس — مهمة للحساب الأدمن+مدرس لأن
+    // صلاحيات الأدمن بتجيب له كل حاجة من الداتابيز.
+    const myGroups = g.status === "fulfilled"
+      ? g.value.filter((x) => x.teacher_id === profile.id) : [];
+    const myGroupIds = new Set(myGroups.map((x) => x.id));
+    if (g.status === "fulfilled") setGroups(myGroups);
+    const myEnrollments = e.status === "fulfilled"
+      ? e.value.filter((x) => myGroupIds.has(x.group_id)) : [];
+    if (e.status === "fulfilled") setEnrollments(myEnrollments);
+    if (a.status === "fulfilled") {
+      const myEnrollmentIds = new Set(myEnrollments.map((x) => x.id));
+      setAttendance(a.value.filter((x) =>
+        myEnrollmentIds.has(x.enrollment_id) || x.teacher_id === profile.id));
+    }
     if (m.status === "fulfilled") {
-      knownMessageIds.current = new Set(m.value.map((x) => x.id));
-      setMessages(m.value);
+      const mine = m.value.filter((x) => x.teacher_id === profile.id);
+      knownMessageIds.current = new Set(mine.map((x) => x.id));
+      setMessages(mine);
     }
     setError([g, e, m].some((r) => r.status === "rejected")
       ? "في بيانات مش قادر أجيبها. جرب تاني، ولو المشكلة فضلت كلم الإدارة."
       : "");
-  }, []);
+  }, [profile.id]);
   useEffect(() => { void load(); }, [load]);
 
   // تحديث تلقائي للرسائل كل 5 ثواني والبورتال مفتوح (بيقف والتاب مخفي).
@@ -56,7 +70,8 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     const tick = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const msgs = await fetchTeacherMessages();
+        const msgs = (await fetchTeacherMessages())
+          .filter((x) => x.teacher_id === profile.id);
         const known = knownMessageIds.current;
         const fresh = known
           ? msgs.filter((m) => m.sender_role !== "teacher" && !known.has(m.id))
@@ -73,7 +88,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
     };
     const timer = setInterval(() => void tick(), 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [profile.id]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 10000);

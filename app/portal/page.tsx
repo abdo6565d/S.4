@@ -4,6 +4,8 @@
  * عند الدخول يختار: طالب ولا مدرس (Radio Button).
  * الطالب يشوف كورساته والدفع والحضور ويراسل مدرس جروبه (قراءة بس).
  * المدرس يشوف جروباته وطلابه ويعلّم الحضور ويرد على الرسائل.
+ * الحساب يقدر يبقى أدمن ومدرس معًا (تحديث 5): يختار «مدرس»
+ * فيدخل بورتال المدرس، وصلاحيات الأدمن تفضل معاه في صفحة الأدمن.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
@@ -12,7 +14,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
   fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
-  fetchMyMessages, fetchProfilesByIds, markMyMessagesRead,
+  fetchMyMessages, fetchProfilesByIds, markMyMessagesRead, isTeacherProfile,
   currentMonth, formatTime, groupSchedule,
   type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
 } from "@/lib/supabase/portal";
@@ -34,6 +36,8 @@ export default function PortalPage() {
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
   const [accountType, setAccountType] = useState<"student" | "teacher">("student");
+  /** العرض الحالي بعد الدخول — الحساب المزدوج يقدر يبدل بينهم. */
+  const [view, setView] = useState<"student" | "teacher" | "admin">("student");
   const [messages, setMessages] = useState<PortalMessage[]>([]);
   const [teachersById, setTeachersById] = useState<Record<string, Profile>>({});
   const [recipientGroup, setRecipientGroup] = useState("");
@@ -68,17 +72,30 @@ export default function PortalPage() {
         setError("حسابك لسه مش مربوط ببيانات عندنا. كلم الإدارة تتأكد إن إيميلك مسجل عندها بنفس الإيميل ده.");
         return;
       }
-      if (expected && (p.role === "student" || p.role === "teacher") && p.role !== expected) {
+      const canTeach = isTeacherProfile(p);
+      const canStudent = p.role === "student";
+      if (expected === "teacher" && !canTeach) {
         await portalSignOut();
         setProfile(null);
         setState("error");
-        setError(p.role === "teacher"
-          ? "الحساب ده حساب مدرس، اختار «مدرس» فوق وسجل دخولك تاني."
+        setError(p.role === "admin"
+          ? "الحساب ده أدمن بس ولسه مش متعين كمدرس. عيّنه كمدرس من قسم المدرسين في الأدمن (وشغل supabase/portal-update-5.sql لو لسه ما اتشغلش)، أو ادخل صفحة الأدمن على طول."
           : "الحساب ده حساب طالب، اختار «طالب» فوق وسجل دخولك تاني.");
         return;
       }
+      if (expected === "student" && !canStudent && p.role !== "admin") {
+        await portalSignOut();
+        setProfile(null);
+        setState("error");
+        setError("الحساب ده حساب مدرس، اختار «مدرس» فوق وسجل دخولك تاني.");
+        return;
+      }
       setProfile(p);
-      if (p.role === "student") {
+      const nextView = expected === "teacher" && canTeach ? "teacher"
+        : canStudent ? "student"
+        : p.role === "admin" ? "admin" : "teacher";
+      setView(nextView);
+      if (nextView === "student") {
         const [enr, att, pay, msgs] = await Promise.all([
           fetchMyEnrollments(), fetchMyAttendance(),
           fetchMyPayments().catch(() => [] as Payment[]),
@@ -108,7 +125,7 @@ export default function PortalPage() {
 
   // تحديث تلقائي للرسائل كل 5 ثواني والبورتال مفتوح (بيقف والتاب مخفي).
   useEffect(() => {
-    if (!profile || profile.role !== "student") return;
+    if (!profile || view !== "student") return;
     const tick = async () => {
       if (document.visibilityState !== "visible") return;
       try {
@@ -127,7 +144,7 @@ export default function PortalPage() {
     };
     const timer = setInterval(() => void tick(), 5000);
     return () => clearInterval(timer);
-  }, [profile, markMessagesSeen]);
+  }, [profile, view, markMessagesSeen]);
 
   // لو قسم الرسائل باين على الشاشة، الرسائل اللي فيه تعتبر مقروءة.
   useEffect(() => {
@@ -139,7 +156,7 @@ export default function PortalPage() {
     }, { threshold: 0.15 });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [profile, messages, markMessagesSeen]);
+  }, [profile, view, messages, markMessagesSeen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -221,7 +238,7 @@ export default function PortalPage() {
   // العدّاد من الداتابيز (student_read) أول ما تحديث 4 يتشغل، وقبلها
   // من آخر مرة شاف فيها الرسائل على الجهاز ده (localStorage).
   const dbUnreadKnown = messages.some((m) => m.sender_role === "teacher" && "student_read" in m);
-  const unreadCount = profile.role === "student"
+  const unreadCount = view === "student"
     ? dbUnreadKnown
       ? messages.filter((m) => m.sender_role === "teacher" && m.student_read === false).length
       : messages.filter((m) => m.sender_role === "teacher" &&
@@ -229,7 +246,7 @@ export default function PortalPage() {
     : 0;
   const openMessages = () => {
     setToast("");
-    if (profile.role === "student") markMessagesSeen(messages, profile.id);
+    if (view === "student") markMessagesSeen(messages, profile.id);
     scrollToPortalMessages();
   };
 
@@ -239,8 +256,20 @@ export default function PortalPage() {
         <h1 className="text-3xl font-extrabold text-navy-900">
           أهلًا {profile.name || "بيك"} 👋
         </h1>
-        {profile.role === "student" && (
+        {view === "student" && (
           <NotificationBell unread={unreadCount} onClick={openMessages} />
+        )}
+        {isTeacherProfile(profile) && profile.role === "student" && (
+          <button onClick={() => setView(view === "teacher" ? "student" : "teacher")}
+            className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">
+            {view === "teacher" ? "🎓 بورتال الطالب" : "👨‍🏫 بورتال المدرس"}
+          </button>
+        )}
+        {isTeacherProfile(profile) && profile.role === "admin" && view !== "teacher" && (
+          <button onClick={() => setView("teacher")}
+            className="rounded-full bg-white px-5 py-2.5 font-bold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">
+            👨‍🏫 بورتال المدرس
+          </button>
         )}
         <button onClick={() => { void portalSignOut(); setProfile(null); }}
           className="rounded-full bg-white px-5 py-2.5 font-bold text-red-600 ring-1 ring-navy-100 transition hover:ring-red-300">
@@ -248,14 +277,26 @@ export default function PortalPage() {
         </button>
       </div>
 
-      {profile.role === "teacher" ? (
+      {view === "teacher" ? (
         <div className="mt-6"><TeacherPortal profile={profile} /></div>
-      ) : profile.role === "admin" ? (
+      ) : view === "admin" ? (
         <div className={`${cardCls} mt-6`}>
-          <p className="font-bold text-navy-800">أنت مسجل كأدمن. إدارة الطلاب والجروبات من صفحة الأدمن.</p>
-          <a href="/admin/bookings/" className="mt-3 inline-block rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white">
-            افتح صفحة الأدمن
-          </a>
+          <p className="font-bold text-navy-800">
+            أنت مسجل كأدمن{isTeacherProfile(profile) ? " ومدرس في نفس الحساب" : ""}.
+            إدارة الطلاب والجروبات والمدرسين من صفحة الأدمن
+            {isTeacherProfile(profile) ? "، وجروباتك وحضور طلابك ورسائلهم من بورتال المدرس" : ""}.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <a href="/admin/bookings/" className="inline-block rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white">
+              افتح صفحة الأدمن
+            </a>
+            {isTeacherProfile(profile) && (
+              <button onClick={() => setView("teacher")}
+                className="rounded-full bg-white px-6 py-3 font-extrabold text-navy-800 ring-1 ring-navy-100 transition hover:ring-brand-400">
+                👨‍🏫 افتح بورتال المدرس
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>

@@ -1,5 +1,7 @@
 // ============================================================
 //  Mindivora — إنشاء حساب طالب أو مدرس من أدمن الموقع مباشرة
+//  الحساب يقدر يبقى مدرس وأدمن معًا (تحديث 5): صفة المدرس
+//  is_teacher إضافية، فتعيين الأدمن ما بيشيلش المدرس ولا العكس.
 //  Edge Function بتتلزق مرة واحدة في Supabase > Edge Functions
 //  (الخطوات بالعربي في supabase/PORTAL-README-AR.md)
 //
@@ -72,9 +74,14 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "bad-json" }, 400); }
   // فحص قدرة: الموقع بيتأكد إن النسخة دي محدثة قبل إنشاء حساب مدرس،
   // عشان النسخة القديمة ما تعملوش طالب بالغلط.
-  if (body.ping === true) return json({ ok: true, supports_teacher: true });
-  const role = body.role === "teacher" ? "teacher" : "student";
-  const roleLabel = role === "teacher" ? "المدرس" : "الطالب";
+  if (body.ping === true) {
+    return json({ ok: true, supports_teacher: true, supports_dual_teacher: true });
+  }
+  const wantsTeacher = body.role === "teacher";
+  // مدرس + أدمن في نفس الحساب لو الأدمن اختار كده من الفورم.
+  const role = wantsTeacher && body.make_admin === true ? "admin"
+    : wantsTeacher ? "teacher" : "student";
+  const roleLabel = wantsTeacher ? "المدرس" : "الطالب";
   const email = String(body.email ?? "").trim().toLowerCase();
   const password = String(body.password ?? "");
   const name = String(body.name ?? "").trim();
@@ -121,22 +128,32 @@ Deno.serve(async (req) => {
     }
   }
 
-  // 5) بروفايل الطالب (إنشاء أو ربط بالموجود)، من غير ما نمس حساب أدمن.
+  // 5) بروفايل الحساب (إنشاء أو ربط بالموجود).
+  // الدور المزدوج (تحديث 5): حساب أدمن موجود يقدر يتعين مدرس كمان
+  // من غير ما يفقد الأدمن، وحساب مدرس يقدر يبقى أدمن كمان.
   const { data: existingProfile } = await admin
-    .from("profiles").select("id, role").eq("email", email).maybeSingle();
-  if (existingProfile && existingProfile.role === "admin") {
-    return json({ error: "is-admin", message: `الإيميل ده حساب أدمن، ما ينفعش يبقى ${roleLabel}.` }, 409);
-  }
-  if (existingProfile && existingProfile.role !== role) {
+    .from("profiles").select("id, role, is_teacher").eq("email", email).maybeSingle()
+    .then((r) => r.error
+      ? admin.from("profiles").select("id, role").eq("email", email).maybeSingle()
+      : r);
+  if (existingProfile && !wantsTeacher && existingProfile.role !== "student") {
     return json({
       error: "role-mismatch",
-      message: existingProfile.role === "teacher"
-        ? "الإيميل ده مسجل كمدرس أصلًا، استخدم إيميل تاني للطالب."
-        : "الإيميل ده مسجل كطالب أصلًا، استخدم إيميل تاني للمدرس.",
+      message: existingProfile.role === "admin"
+        ? "الإيميل ده حساب أدمن، ما ينفعش يبقى طالب. استخدم إيميل تاني للطالب."
+        : "الإيميل ده مسجل كمدرس أصلًا، استخدم إيميل تاني للطالب.",
     }, 409);
   }
+  // الدور النهائي: ما ننزّلش أدمن موجود لمدرس، وما نمسش دور طالب
+  // اتعين مدرس كمان (يفضل طالب + مدرس).
+  const finalRole = existingProfile?.role === "admin" ? "admin"
+    : wantsTeacher && body.make_admin === true ? "admin"
+    : existingProfile ? existingProfile.role
+    : role;
   const profileFields: Record<string, unknown> = {
-    user_id: userId, email, role, name,
+    user_id: userId, email, role: finalRole, name,
+    // صفة المدرس: تتفعل للمدرس، وما تتطفيش لو الحساب كان مدرس قبل كده.
+    is_teacher: wantsTeacher || existingProfile?.is_teacher === true,
     parent_name: String(body.parent_name ?? ""),
     parent_phone: String(body.parent_phone ?? ""),
     // الباسورد بيتحفظ عشان الأدمن يشوفه جنب اسم الطالب وإيميله.
@@ -147,10 +164,10 @@ Deno.serve(async (req) => {
     ? admin.from("profiles").update(fields).eq("id", existingProfile.id).select("id").single()
     : admin.from("profiles").insert(fields).select("id").single();
   let { data: profile, error: profileError } = await saveProfile(profileFields);
-  if (profileError && /login_password|column|schema cache/i.test(profileError.message ?? "")) {
-    // عمود الباسورد لسه مش موجود (ملف portal-update-2.sql ما اتشغلش):
-    // نحفظ البروفايل من غيره بدل ما العملية كلها تقع.
-    const { login_password: _ignored, ...legacy } = profileFields;
+  if (profileError && /login_password|is_teacher|column|schema cache/i.test(profileError.message ?? "")) {
+    // عمود الباسورد أو صفة المدرس لسه مش موجودين (portal-update-5.sql
+    // ما اتشغلش): نحفظ البروفايل من غيرهم بدل ما العملية كلها تقع.
+    const { login_password: _ignored, is_teacher: _ignored2, ...legacy } = profileFields;
     ({ data: profile, error: profileError } = await saveProfile(legacy));
   }
   if (profileError || !profile) {
@@ -182,7 +199,7 @@ Deno.serve(async (req) => {
     already_existed: alreadyExisted,
     profile_id: profile.id,
     message: alreadyExisted
-      ? `الحساب كان موجود أصلًا، حدّثت باسورده وربطته بـ${roleLabel} ✅`
-      : `اتعمل حساب ${roleLabel} ✅ ابعت له رابط البورتال والإيميل والباسورد.`,
+      ? `الحساب كان موجود أصلًا، حدّثت باسورده وربطته بـ${roleLabel} ✅${finalRole === "admin" && wantsTeacher ? " وهو أدمن ومدرس في نفس الحساب." : ""}`
+      : `اتعمل حساب ${roleLabel} ✅ ابعت له رابط البورتال والإيميل والباسورد.${finalRole === "admin" && wantsTeacher ? " الحساب أدمن ومدرس في نفس الوقت." : ""}`,
   });
 });

@@ -5,6 +5,8 @@ import { getSupabase } from "./client";
 export interface Profile {
   id: string; user_id: string | null; email: string;
   role: "admin" | "student" | "teacher"; name: string;
+  /** صفة مدرس إضافية (تحديث 5): الحساب يقدر يبقى أدمن/طالب ومدرس معًا. */
+  is_teacher?: boolean;
   parent_name: string; parent_phone: string;
   show_payment: boolean; show_attendance: boolean; show_progress: boolean;
   created_at: string;
@@ -107,7 +109,13 @@ export interface PortalMessage {
 
 /** أعمدة البروفايل القابلة للقراءة — login_password محمي وبييجي للأدمن بالدالة تحت بس. */
 const PROFILE_COLS =
+  "id,user_id,email,role,is_teacher,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
+const PROFILE_COLS_LEGACY =
   "id,user_id,email,role,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
+/** الحساب ده مدرس؟ بالصفة الجديدة (تحديث 5) أو بالدور القديم قبل تشغيل الـSQL. */
+export const isTeacherProfile = (p?: Profile | null): boolean =>
+  Boolean(p && (p.is_teacher === true ||
+    (p.is_teacher === undefined && p.role === "teacher")));
 
 function sb() {
   const c = getSupabase();
@@ -118,6 +126,27 @@ async function run<T>(p: PromiseLike<{ data: T | null; error: unknown }>): Promi
   const { data, error } = await p;
   if (error) throw error;
   return data as T;
+}
+
+/** جلب بروفايلات بفلتر، مع رجوع للأعمدة القديمة لو تحديث 5 لسه ما اتشغلش. */
+type ProfileQuery = {
+  eq: (col: string, val: unknown) => ProfileQuery;
+  in: (col: string, vals: unknown[]) => ProfileQuery;
+  order: (col: string) => PromiseLike<{ data: Profile[] | null; error: unknown }>;
+  limit: (n: number) => PromiseLike<{ data: Profile[] | null; error: unknown }>;
+} & PromiseLike<{ data: Profile[] | null; error: unknown }>;
+async function fetchProfiles(
+  apply: (q: ProfileQuery) => PromiseLike<{ data: Profile[] | null; error: unknown }>,
+): Promise<Profile[]> {
+  try {
+    return await run<Profile[]>(
+      apply(sb().from("profiles").select(PROFILE_COLS) as unknown as ProfileQuery));
+  } catch (e) {
+    const msg = (e as { message?: string })?.message ?? "";
+    if (!/is_teacher|column|schema cache/i.test(msg)) throw e;
+    return run<Profile[]>(
+      apply(sb().from("profiles").select(PROFILE_COLS_LEGACY) as unknown as ProfileQuery));
+  }
 }
 
 /* ---------- الطالب ---------- */
@@ -142,12 +171,11 @@ export async function fetchMyProfile(): Promise<Profile | null> {
   const { data: userData } = await sb().auth.getUser();
   const user = userData.user;
   if (!user) return null;
-  const byId = await run<Profile[]>(
-    sb().from("profiles").select(PROFILE_COLS).eq("user_id", user.id).limit(1));
+  const byId = await fetchProfiles((q) => q.eq("user_id", user.id).limit(1));
   if (byId[0]) return byId[0];
   if (user.email) {
-    const byEmail = await run<Profile[]>(
-      sb().from("profiles").select(PROFILE_COLS).eq("email", user.email.toLowerCase()).limit(1));
+    const byEmail = await fetchProfiles(
+      (q) => q.eq("email", user.email!.toLowerCase()).limit(1));
     return byEmail[0] ?? null;
   }
   return null;
@@ -191,7 +219,7 @@ export const fetchMyMessages = () =>
 export async function fetchProfilesByIds(ids: string[]): Promise<Profile[]> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return [];
-  return run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).in("id", unique));
+  return fetchProfiles((q) => q.in("id", unique));
 }
 
 /* ---------- المدرس ---------- */
@@ -229,9 +257,14 @@ export async function replyAsTeacher(input: {
 
 /* ---------- الأدمن ---------- */
 export const fetchStudents = () =>
-  run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).eq("role", "student").order("created_at"));
+  fetchProfiles((q) => q.eq("role", "student").order("created_at"));
+/** المدرسين بصفتهم (تحديث 5) مهما كان دورهم: أدمن+مدرس أو طالب+مدرس أو مدرس بس. */
 export const fetchTeachers = () =>
-  run<Profile[]>(sb().from("profiles").select(PROFILE_COLS).eq("role", "teacher").order("created_at"));
+  fetchProfiles((q) => q.eq("is_teacher", true).order("created_at"))
+    .catch(() => fetchProfiles((q) => q.eq("role", "teacher").order("created_at")));
+/** حسابات الأدمن (لتعيين أي حساب موجود كمدرس كمان من قسم المدرسين). */
+export const fetchAdmins = () =>
+  fetchProfiles((q) => q.eq("role", "admin").order("created_at"));
 export const fetchGroups = () =>
   run<PortalGroup[]>(sb().from("portal_groups").select("*").order("created_at"));
 export const fetchAllEnrollments = () =>
@@ -305,24 +338,27 @@ export async function createStudentAccount(input: {
 /** إنشاء حساب مدرس من الأدمن بنفس دالة create-student بعد تحديثها (role=teacher). */
 export async function createTeacherAccount(input: {
   email: string; password: string; name: string; phone: string;
+  /** يبقى أدمن كمان في نفس الحساب (دور مزدوج — تحديث 5). */
+  make_admin?: boolean;
 }): Promise<string> {
   // فحص قدرة الأول: النسخة القديمة من الدالة كانت هتعمل الحساب كطالب،
   // فنتأكد إنها محدثة قبل ما ننشئ أي حاجة.
   const ping = await sb().functions.invoke("create-student", {
     body: { ping: true, role: "teacher" },
   });
-  const pingData = ping.data as { supports_teacher?: boolean } | null;
-  if (ping.error || !pingData?.supports_teacher) {
+  const pingData = ping.data as { supports_teacher?: boolean; supports_dual_teacher?: boolean } | null;
+  if (ping.error || !pingData?.supports_dual_teacher) {
     throw new Error(
       "دالة إنشاء الحسابات لسه بالنسخة القديمة اللي ما تعرفش المدرسين. حدّثها مرة واحدة: " +
       "Supabase ثم Edge Functions ثم create-student، واستبدل الكود بمحتوى " +
       "supabase/functions/create-student/index.ts واضغط Deploy، وبعدين جرب تاني. " +
-      "وشغل كمان supabase/portal-update-3.sql في SQL Editor لو لسه ما شغلتوش.",
+      "وشغل كمان supabase/portal-update-5.sql في SQL Editor لو لسه ما شغلتوش.",
     );
   }
   const { data, error } = await sb().functions.invoke("create-student", {
     body: {
-      role: "teacher", name: input.name, password: input.password,
+      role: "teacher", make_admin: input.make_admin === true,
+      name: input.name, password: input.password,
       email: input.email.trim().toLowerCase(), parent_phone: input.phone,
     },
   });

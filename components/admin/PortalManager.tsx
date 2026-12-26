@@ -8,12 +8,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { COURSES } from "@/data/courses";
 import {
-  fetchStudents, fetchTeachers, fetchGroups, fetchAllEnrollments, fetchAllAttendance,
+  fetchStudents, fetchTeachers, fetchAdmins, fetchGroups, fetchAllEnrollments, fetchAllAttendance,
   fetchAllPayments, fetchStudentPasswords, createStudentAccount, createTeacherAccount,
   updateStudentVisibility, updateProfile, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   savePayment, deletePayment,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
+  isTeacherProfile,
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow,
   type Payment, type ScheduleSlot,
 } from "@/lib/supabase/portal";
@@ -77,6 +78,8 @@ export default function PortalManager(
 ) {
   const [students, setStudents] = useState<Profile[]>([]);
   const [teachers, setTeachers] = useState<Profile[]>([]);
+  const [admins, setAdmins] = useState<Profile[]>([]);
+  const [assignTeacherId, setAssignTeacherId] = useState("");
   const [teachersMissing, setTeachersMissing] = useState(false);
   const [groups, setGroups] = useState<PortalGroup[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -98,7 +101,7 @@ export default function PortalManager(
   const [studentForm, setStudentForm] = useState({
     name: "", email: "", password: "", parent_name: "", parent_phone: "",
     group_id: "", payment_status: "partial" as "full" | "partial",
-    amount_paid: "", amount_total: "1400", show_payment: true,
+    amount_paid: "", amount_total: "1400", show_payment: true, is_teacher: false,
   });
   const [creatingStudent, setCreatingStudent] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Profile | null>(null);
@@ -110,18 +113,22 @@ export default function PortalManager(
   const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
   const [payForm, setPayForm] = useState({ enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "" });
-  const [teacherForm, setTeacherForm] = useState({ name: "", email: "", password: "", phone: "" });
+  const [teacherForm, setTeacherForm] = useState({
+    name: "", email: "", password: "", phone: "",
+    is_teacher: true, make_admin: false,
+  });
   const [creatingTeacher, setCreatingTeacher] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Profile | null>(null);
 
   const load = useCallback(async () => {
-    const [s, t, g, e, a, p, pw] = await Promise.allSettled([
-      fetchStudents(), fetchTeachers(), fetchGroups(), fetchAllEnrollments(),
+    const [s, t, adm, g, e, a, p, pw] = await Promise.allSettled([
+      fetchStudents(), fetchTeachers(), fetchAdmins(), fetchGroups(), fetchAllEnrollments(),
       fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (t.status === "fulfilled") { setTeachers(t.value); setTeachersMissing(false); }
     else setTeachersMissing(true);
+    if (adm.status === "fulfilled") setAdmins(adm.value);
     if (g.status === "fulfilled") setGroups(g.value);
     if (e.status === "fulfilled") setEnrollments(e.value);
     if (a.status === "fulfilled") setAttendance(a.value);
@@ -158,8 +165,10 @@ export default function PortalManager(
       setNotice("");
       const raw = e instanceof Error ? e.message
         : (e as { message?: string })?.message ?? "";
-      setError(/teacher_id|sender_role|check constraint/i.test(raw)
-        ? "جزء المدرسين لسه ناقص في Supabase. شغل ملف supabase/portal-update-3.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
+      setError(/is_teacher/i.test(raw)
+        ? "صفة المدرس المزدوجة لسه ناقصة في Supabase. شغل ملف supabase/portal-update-5.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
+        : /teacher_id|sender_role|check constraint/i.test(raw)
+        ? "جزء المدرسين لسه ناقص في Supabase. شغل ملف supabase/portal-update-3.sql وبعده supabase/portal-update-5.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
         : /duplicate|unique/i.test(raw)
         ? "البيانات دي موجودة أصلًا: الطالب مشترك في الجروب ده قبل كده، فمش هيتسجل تاني. عدّل دفع الشهر من قسم الدفع الشهري."
         : /payments|schedule|schema cache|does not exist|relation/i.test(raw)
@@ -288,7 +297,7 @@ export default function PortalManager(
       )}
       {teachersMissing && section !== "overview" && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
-          ⚠️ جزء المدرسين لسه مش جاهز في Supabase. شغل ملف supabase/portal-update-3.sql
+          ⚠️ جزء المدرسين لسه مش جاهز في Supabase. شغل ملف supabase/portal-update-5.sql
           مرة واحدة في SQL Editor وحدّث دالة create-student من ملفها. باقي الأقسام شغالة عادي.
         </p>
       )}
@@ -394,14 +403,40 @@ export default function PortalManager(
             addLabel="＋ إضافة مدرس"
             onAdd={() => {
               setEditingTeacher(null);
-              setTeacherForm({ name: "", email: "", password: "", phone: "" });
+              setTeacherForm({ name: "", email: "", password: "", phone: "", is_teacher: true, make_admin: false });
               setModal("teacher");
             }} />
           <p className="mt-1 font-medium text-navy-700/85">
             ضيف المدرس بحساب دخول خاص بيه، وبعدين عيّنه على الجروبات بتاعته من جدول
             الجروبات. هو يدخل البورتال كمدرس، يشوف جروباته وطلابه، ويعلّم الحضور
-            والغياب ويرد على رسائل طلابه.
+            والغياب ويرد على رسائل طلابه. الحساب يقدر يبقى مدرس وأدمن في نفس
+            الوقت: عيّن صفة المدرس أو الأدمن أو شيلها من هنا، والتعيين قرارك أنت.
           </p>
+          {(() => {
+            const candidates = [...admins, ...students]
+              .filter((c) => !isTeacherProfile(c));
+            return candidates.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+                <span className="font-extrabold text-navy-900">👨‍🏫 تعيين حساب موجود كمدرس كمان:</span>
+                <select className={`${inputCls} !w-auto min-w-56 !py-2`} value={assignTeacherId}
+                  onChange={(e) => setAssignTeacherId(e.target.value)}>
+                  <option value="">اختار الحساب</option>
+                  {candidates.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} — {c.email} ({c.role === "admin" ? "أدمن" : "طالب"})
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className={btnCls} disabled={!assignTeacherId}
+                  onClick={() => void act(async () => {
+                    await updateProfile(assignTeacherId, { is_teacher: true });
+                    setAssignTeacherId("");
+                  }, "اتعيّن الحساب كمدرس كمان ✅ هيظهر هنا وتقدر تعيّنه على جروبات")}>
+                  عيّنه مدرس
+                </button>
+              </div>
+            );
+          })()}
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[820px] border-collapse text-[15px]">
               <thead><tr>
@@ -420,6 +455,8 @@ export default function PortalManager(
                     <tr key={t.id}>
                       <td className={tdCls}>
                         <span className="font-extrabold">👨‍🏫 {t.name}</span>
+                        {t.role === "admin" && <span className={chip("bg-violet-50 text-violet-700 ring-violet-200")}>🛡️ أدمن + مدرس</span>}
+                        {t.role === "student" && <span className={chip("bg-sky-50 text-sky-700 ring-sky-200")}>🎓 طالب + مدرس</span>}
                         {!t.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
                         <span className="mt-1 block">{passwordCell(t.id)}</span>
                       </td>
@@ -450,12 +487,22 @@ export default function PortalManager(
                         <button type="button" className={smallCls}
                           onClick={() => {
                             setEditingTeacher(t);
-                            setTeacherForm({ name: t.name, email: t.email, password: "", phone: t.parent_phone });
+                            setTeacherForm({
+                              name: t.name, email: t.email, password: "", phone: t.parent_phone,
+                              is_teacher: true, make_admin: t.role === "admin",
+                            });
                             setModal("teacher");
                           }}>✏️ تعديل</button>{" "}
-                        <button type="button" className={`${smallCls} text-red-600`}
-                          onClick={() => confirmDelete(`المدرس «${t.name}»`, () => deleteStudent(t.id),
-                            "اتمسح المدرس، وجروباته بقت من غير مدرس لحد ما تعيّن غيره")}>🗑️</button>
+                        <button type="button" className={smallCls}
+                          onClick={() => void act(
+                            () => updateProfile(t.id, { is_teacher: false }),
+                            `اتشالت صفة المدرس من «${t.name}» — الحساب نفسه والدور بتاعه زي ما هم`)}>
+                          شيله من المدرسين</button>{" "}
+                        {t.role !== "admin" && (
+                          <button type="button" className={`${smallCls} text-red-600`}
+                            onClick={() => confirmDelete(`المدرس «${t.name}»`, () => deleteStudent(t.id),
+                              "اتمسح المدرس، وجروباته بقت من غير مدرس لحد ما تعيّن غيره")}>🗑️</button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -503,7 +550,7 @@ export default function PortalManager(
                             id: g.id, name: g.name, teacher_id: e.target.value || null,
                           });
                           if (!saved.teacherSaved) {
-                            throw new Error("تعيين المدرس محتاج ملف supabase/portal-update-3.sql يتشغل في SQL Editor الأول.");
+                            throw new Error("تعيين المدرس محتاج ملف supabase/portal-update-5.sql يتشغل في SQL Editor الأول.");
                           }
                         }, e.target.value ? "اتعيّن المدرس على الجروب ✅" : "اتشال المدرس من الجروب")}>
                         <option value="">لسه ما فيش مدرس</option>
@@ -597,6 +644,7 @@ export default function PortalManager(
                   <tr key={s.id}>
                     <td className={tdCls}>
                       <span className="font-extrabold">{s.name}</span>
+                      {isTeacherProfile(s) && <span className={chip("bg-sky-50 text-sky-700 ring-sky-200")}>👨‍🏫 مدرس كمان</span>}
                       {!s.user_id && <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>لسه ما دخلش أول مرة</span>}
                       <span dir="ltr" className="block text-sm font-medium text-navy-700/70">{s.email}</span>
                       <span className="mt-1 block">{passwordCell(s.id)}</span>
@@ -657,7 +705,8 @@ export default function PortalManager(
                         onClick={() => {
                           setEditingStudent(s);
                           setStudentForm({ ...studentForm, name: s.name, email: s.email,
-                            parent_name: s.parent_name, parent_phone: s.parent_phone });
+                            parent_name: s.parent_name, parent_phone: s.parent_phone,
+                            is_teacher: isTeacherProfile(s) });
                           setModal("student");
                         }}>✏️ تعديل</button>{" "}
                       <button type="button" className={`${smallCls} text-red-600`}
@@ -818,7 +867,7 @@ export default function PortalManager(
                     teacher_id: groupForm.teacher_id || null,
                   });
                   if (!saved.scheduleSaved || !saved.teacherSaved) {
-                    throw new Error("اتحفظ الجروب، بس تعيين المدرس و/أو ساعات كل يوم لسه محتاجين ملفات supabase/portal-update-1.sql وportal-update-3.sql يتشغلوا في SQL Editor عشان يتسجلوا.");
+                    throw new Error("اتحفظ الجروب، بس تعيين المدرس و/أو ساعات كل يوم لسه محتاجين ملفات supabase/portal-update-1.sql وportal-update-5.sql يتشغلوا في SQL Editor عشان يتسجلوا.");
                   }
                 }, "اتحفظ الجروب بمواعيده ✅");
                 if (ok) { resetGroupForm(); setModal(null); }
@@ -853,6 +902,13 @@ export default function PortalManager(
             <input className={`${inputCls} text-left`} dir="ltr" placeholder="موبايل ولي الأمر (اختياري)"
               value={studentForm.parent_phone}
               onChange={(e) => setStudentForm({ ...studentForm, parent_phone: e.target.value })} />
+            {editingStudent && (
+              <label className="flex items-center gap-2 font-bold text-navy-800">
+                <input type="checkbox" checked={studentForm.is_teacher}
+                  onChange={(e) => setStudentForm({ ...studentForm, is_teacher: e.target.checked })} />
+                👨‍🏫 مدرس كمان (نفس الحساب يدخل البورتال كطالب وكمدرس)
+              </label>
+            )}
             {!editingStudent && (<>
               <select className={inputCls} value={studentForm.group_id}
                 onChange={(e) => setStudentForm({ ...studentForm, group_id: e.target.value })}>
@@ -884,6 +940,7 @@ export default function PortalManager(
                     name: studentForm.name.trim(),
                     parent_name: studentForm.parent_name.trim(),
                     parent_phone: studentForm.parent_phone.trim(),
+                    is_teacher: studentForm.is_teacher,
                   }), "اتحفظ تعديل الطالب ✅");
                   if (ok) { setEditingStudent(null); setModal(null); }
                 })()}>💾 احفظ التعديل</button>
@@ -921,7 +978,7 @@ export default function PortalManager(
                     setNotice(msg); setError("");
                     setStudentForm({
                       name: "", email: "", password: "", parent_name: "", parent_phone: "",
-                      group_id: "", payment_status: "partial", amount_paid: "", amount_total: "1400", show_payment: true,
+                      group_id: "", payment_status: "partial", amount_paid: "", amount_total: "1400", show_payment: true, is_teacher: false,
                     });
                     await load();
                     setModal(null);
@@ -956,6 +1013,16 @@ export default function PortalManager(
             <input className={`${inputCls} text-left`} dir="ltr" placeholder="موبايل المدرس (اختياري)"
               value={teacherForm.phone}
               onChange={(e) => setTeacherForm({ ...teacherForm, phone: e.target.value })} />
+            <label className="flex items-center gap-2 font-bold text-navy-800">
+              <input type="checkbox" checked={teacherForm.is_teacher}
+                onChange={(e) => setTeacherForm({ ...teacherForm, is_teacher: e.target.checked })} />
+              👨‍🏫 مدرس (يظهر في جدول المدرسين ويتعيّن على جروبات)
+            </label>
+            <label className="flex items-center gap-2 font-bold text-navy-800">
+              <input type="checkbox" checked={teacherForm.make_admin}
+                onChange={(e) => setTeacherForm({ ...teacherForm, make_admin: e.target.checked })} />
+              🛡️ أدمن كمان (نفس الحساب يدير الموقع كله ويدخل كمدرس)
+            </label>
           </div>
           {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
           <div className="mt-5 flex gap-2">
@@ -964,10 +1031,15 @@ export default function PortalManager(
                 onClick={() => void (async () => {
                   const ok = await act(() => updateProfile(editingTeacher.id, {
                     name: teacherForm.name.trim(), parent_phone: teacherForm.phone.trim(),
+                    is_teacher: teacherForm.is_teacher,
+                    // الدور: أدمن لو اختار كده، وإلا يرجع مدرس بس —
+                    // إلا لو كان طالب أصلًا فيفضل طالب + مدرس.
+                    role: teacherForm.make_admin ? "admin"
+                      : editingTeacher.role === "student" ? "student" : "teacher",
                   }), "اتحفظ تعديل المدرس ✅");
                   if (ok) {
                     setEditingTeacher(null);
-                    setTeacherForm({ name: "", email: "", password: "", phone: "" });
+                    setTeacherForm({ name: "", email: "", password: "", phone: "", is_teacher: true, make_admin: false });
                     setModal(null);
                   }
                 })()}>💾 احفظ التعديل</button>
@@ -980,9 +1052,10 @@ export default function PortalManager(
                     const msg = await createTeacherAccount({
                       name: teacherForm.name.trim(), email: teacherForm.email,
                       password: teacherForm.password, phone: teacherForm.phone.trim(),
+                      make_admin: teacherForm.make_admin,
                     });
                     setNotice(msg); setError("");
-                    setTeacherForm({ name: "", email: "", password: "", phone: "" });
+                    setTeacherForm({ name: "", email: "", password: "", phone: "", is_teacher: true, make_admin: false });
                     await load();
                     setModal(null);
                   } catch (e) {
