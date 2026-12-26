@@ -60,7 +60,7 @@ export default function BookingForm() {
     setSlots((s) => s.map((slot, j) => (j === i ? { ...slot, [k]: v } : slot)));
 
   /* محاولة حجز لم تكتمل: لو كتب اسم الطالب وولي الأمر ورقم تليفون مصري
-     صالح وبعدين وقف 75 ثانية أو ساب الصفحة، بنبعت الرقم لعبد الرحمن
+     صالح وبعدين وقف 45 ثانية أو ساب الصفحة، بنبعت الرقم لعبد الرحمن
      (مرة واحدة لكل رقم في اليوم) عشان يكلمهم بنفسه. */
   const leadSentRef = useRef(false);
   const completedRef = useRef(false);
@@ -89,7 +89,7 @@ export default function BookingForm() {
       if (leadSentRef.current || completedRef.current || !leadDataRef.current) return;
       if (submitIncompleteLead(leadDataRef.current)) leadSentRef.current = true;
     };
-    const timer = setTimeout(sendLead, 75_000);
+    const timer = setTimeout(sendLead, 45_000);
     const onHide = () => { if (document.visibilityState === "hidden") sendLead(); };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("pagehide", sendLead);

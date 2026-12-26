@@ -141,12 +141,14 @@ export function markBookingCompleted(phone: string) {
   try { localStorage.setItem(DONE_KEY_PREFIX + normalized + ":" + dayKey(), "1"); } catch { /* ignore */ }
 }
 
-function alreadyHandled(phone: string): boolean {
+function alreadyHandled(phone: string, studentName: string): boolean {
   try {
-    return Boolean(
-      localStorage.getItem(LEAD_KEY_PREFIX + phone + ":" + dayKey()) ||
-      localStorage.getItem(DONE_KEY_PREFIX + phone + ":" + dayKey()),
-    );
+    // منع التكرار لمدة 30 دقيقة بس لنفس الرقم والطالب (مش اليوم كله):
+    // كده التجربة التانية أو محاولة جديدة بعد شوية بتتبعت عادي،
+    // وطالب تاني بنفس رقم ولي الأمر بيتبعت برضه.
+    const last = Number(localStorage.getItem(LEAD_KEY_PREFIX + phone + ":" + studentName.trim().toLowerCase()) || 0);
+    if (last && Date.now() - last < 30 * 60_000) return true;
+    return Boolean(localStorage.getItem(DONE_KEY_PREFIX + phone + ":" + dayKey()));
   } catch { return false; }
 }
 
@@ -158,8 +160,8 @@ function alreadyHandled(phone: string): boolean {
 export function submitIncompleteLead(d: BookingData): boolean {
   const phone = normalizeEgyptianPhone(d.phone);
   if (!phone || d.studentName.trim().length < 2 || d.parentName.trim().length < 2) return false;
-  if (alreadyHandled(phone)) return false;
-  try { localStorage.setItem(LEAD_KEY_PREFIX + phone + ":" + dayKey(), "1"); } catch { /* ignore */ }
+  if (alreadyHandled(phone, d.studentName)) return false;
+  try { localStorage.setItem(LEAD_KEY_PREFIX + phone + ":" + d.studentName.trim().toLowerCase(), String(Date.now())); } catch { /* ignore */ }
 
   const record: BookingRecord = {
     ...toRecord({ ...d, phone }),
@@ -212,19 +214,26 @@ export function submitIncompleteLead(d: BookingData): boolean {
       timezone: d.timezone,
       status,
     });
-    for (const status of [INCOMPLETE_STATUS, "جديد"]) {
-      void fetch(`${siteConfig.SUPABASE_URL.trim()}/rest/v1/bookings`, {
-        method: "POST",
-        keepalive: true,
-        headers: {
-          "Content-Type": "application/json",
-          apikey: siteConfig.SUPABASE_ANON_KEY.trim(),
-          Authorization: `Bearer ${siteConfig.SUPABASE_ANON_KEY.trim()}`,
-          Prefer: "return=minimal",
-        },
-        body: JSON.stringify(row(status)),
-      }).catch(() => undefined);
-    }
+    // بالتتابع مش بالتوازي: نجرب الحالة الجديدة الأول، ولو اترفضت
+    // (قيد الحالة/RLS قبل ملف SQL الاختياري) نجرب «جديد» + العلامة.
+    void (async () => {
+      for (const status of [INCOMPLETE_STATUS, "جديد"]) {
+        try {
+          const res = await fetch(`${siteConfig.SUPABASE_URL.trim()}/rest/v1/bookings`, {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              "Content-Type": "application/json",
+              apikey: siteConfig.SUPABASE_ANON_KEY.trim(),
+              Authorization: `Bearer ${siteConfig.SUPABASE_ANON_KEY.trim()}`,
+              Prefer: "return=minimal",
+            },
+            body: JSON.stringify(row(status)),
+          });
+          if (res.ok) break;
+        } catch { /* نجرب الحالة اللي بعدها */ }
+      }
+    })();
   }
   return true;
 }
