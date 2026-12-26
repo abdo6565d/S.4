@@ -9,12 +9,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchTeacherGroups, fetchTeacherEnrollments, fetchTeacherAttendance,
-  fetchTeacherMessages, markAttendanceBulk, replyAsTeacher, markMessageRead,
+  fetchTeacherMessages, fetchTeacherReports, markAttendanceBulk, replyAsTeacher, markMessageRead,
   formatTime, groupSchedule, isActiveEnrollment,
-  type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
+  type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage, type StudentReport,
 } from "@/lib/supabase/portal";
-import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
+import { NotificationBell, MessageToast } from "@/components/portal/PortalNotifications";
 import TeacherReports from "@/components/portal/TeacherReports";
+import StudentProgress from "@/components/portal/StudentProgress";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -26,6 +27,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [messages, setMessages] = useState<PortalMessage[]>([]);
+  const [myReports, setMyReports] = useState<StudentReport[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [attGroup, setAttGroup] = useState("");
@@ -34,13 +36,18 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
   const [savingAtt, setSavingAtt] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [toast, setToast] = useState("");
+  /** قسم داشبورد المدرس الحالي — كل قسم في عرض لوحده زي الطالب والأدمن. */
+  const [section, setSection] = useState<"overview" | "groups" | "attendance" | "reports" | "progress" | "messages">("overview");
   const knownMessageIds = useRef<Set<string> | null>(null);
 
   const load = useCallback(async () => {
-    const [g, e, a, m] = await Promise.allSettled([
+    const [g, e, a, m, reps] = await Promise.allSettled([
       fetchTeacherGroups(), fetchTeacherEnrollments(),
-      fetchTeacherAttendance(), fetchTeacherMessages(),
+      fetchTeacherAttendance(), fetchTeacherMessages(), fetchTeacherReports(),
     ]);
+    if (reps.status === "fulfilled") {
+      setMyReports(reps.value.filter((r) => r.teacher_id === profile.id));
+    }
     // فلترة على جروباتي أنا بس — مهمة للحساب الأدمن+مدرس لأن
     // صلاحيات الأدمن بتجيب له كل حاجة من الداتابيز.
     const myGroups = g.status === "fulfilled"
@@ -155,7 +162,8 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
 
   const openMessages = () => {
     setToast("");
-    scrollToPortalMessages();
+    setSection("messages");
+    window.scrollTo({ top: 0, behavior: "smooth" });
     const unreadMsgs = messages.filter((m) => m.sender_role !== "teacher" && !m.is_read);
     if (unreadMsgs.length) {
       setMessages(messages.map((m) => ({ ...m, is_read: true })));
@@ -168,8 +176,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
       <div className="flex items-center justify-between gap-3">
         <p className="font-extrabold text-navy-900">👨‍🏫 بورتال المدرس</p>
         <span className="flex items-center gap-2">
-          <button type="button" className={btnCls}
-            onClick={() => document.getElementById("portal-reports")?.scrollIntoView({ behavior: "smooth" })}>
+          <button type="button" className={btnCls} onClick={() => setSection("reports")}>
             📋 تقارير الطلاب
           </button>
           <NotificationBell unread={unread} onClick={openMessages} />
@@ -178,6 +185,35 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 font-semibold text-emerald-700">{notice}</p>}
 
+      <div className="flex flex-col gap-5 md:flex-row md:items-start">
+        <aside className="shrink-0 md:sticky md:top-6 md:w-64">
+          <nav aria-label="أقسام بورتال المدرس"
+            className="flex gap-2 overflow-x-auto rounded-[1.6rem] bg-navy-900 p-3 shadow md:flex-col md:overflow-visible">
+            {([
+              { key: "overview", label: "📊 نظرة عامة", badge: 0 },
+              { key: "groups", label: "👥 جروباتي وطلابي", badge: 0 },
+              { key: "attendance", label: "✅ الحضور والغياب", badge: 0 },
+              { key: "reports", label: "📋 تقارير الطلاب", badge: 0 },
+              { key: "progress", label: "📈 تطور الطالب", badge: 0 },
+              { key: "messages", label: "✉️ رسائل الطلاب", badge: unread },
+            ] as const).map((item) => (
+              <button key={item.key} type="button"
+                onClick={() => { if (item.key === "messages") openMessages(); else { setSection(item.key); setToast(""); } }}
+                className={`relative flex shrink-0 items-center justify-between gap-3 whitespace-nowrap rounded-2xl px-4 py-3 text-start font-extrabold transition md:w-full ${
+                  section === item.key ? "bg-brand-500 text-white shadow-glow" : "text-white/85 hover:bg-white/10 hover:text-white"}`}>
+                <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-extrabold text-white ring-2 ring-navy-900">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <div className="min-w-0 flex-1 space-y-6">
+        {section === "overview" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">📊 نظرة عامة</h2>
       <div className="grid gap-4 sm:grid-cols-3">
         <div className={cardCls}>
           <p className="text-3xl">👥</p>
@@ -198,6 +234,29 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
         </div>
       </div>
 
+          <div className={cardCls}>
+            <p className="text-lg font-extrabold text-navy-900">👥 جروباتك</p>
+            {groups.length === 0
+              ? <p className="mt-2 font-medium text-navy-700/85">لسه ما فيش جروبات متعينة ليك. كلم الإدارة تعيّنك على جروباتك.</p>
+              : <ul className="mt-3 space-y-2">
+                  {groups.map((g) => (
+                    <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#fbfdff] px-4 py-3 ring-1 ring-navy-100/70">
+                      <span className="font-extrabold text-navy-900">{g.course} · {g.level} · جروب {g.name}</span>
+                      <span className="font-bold text-navy-700/80">🎓 {studentsOf(g.id).length} طالب</span>
+                    </li>
+                  ))}
+                </ul>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className={btnCls} onClick={() => setSection("attendance")}>✅ علّم الحضور</button>
+              <button type="button" className={btnCls} onClick={() => setSection("reports")}>📋 تقارير الطلاب</button>
+              <button type="button" className={ghostCls} onClick={openMessages}>
+                ✉️ رسائل الطلاب{unread > 0 ? ` (${unread} جديدة)` : ""}
+              </button>
+            </div>
+          </div>
+        </>)}
+        {section === "groups" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">👥 جروباتي وطلابي</h2>
       {/* ---------- جروباتي وطلابها ---------- */}
       <section className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">👥 جروباتي</h2>
@@ -224,6 +283,9 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
         </div>
       </section>
 
+        </>)}
+        {section === "attendance" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">✅ الحضور والغياب</h2>
       {/* ---------- الحضور والغياب ---------- */}
       <section className={cardCls}>
         <h2 className="text-xl font-extrabold text-navy-900">✅ الحضور والغياب</h2>
@@ -284,9 +346,25 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
         )}
       </section>
 
+        </>)}
+        {section === "reports" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">📋 تقارير الطلاب</h2>
       {/* ---------- تقارير الطلاب الشهرية ---------- */}
       <TeacherReports profile={profile} groups={groups} enrollments={enrollments} attendance={attendance} />
 
+        </>)}
+        {section === "progress" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">📈 تطور الطالب</h2>
+          <p className="font-medium text-navy-700/85">
+            تطور كل طالب في كورسه شهر بشهر: منحنى المهارات، رحلة المستويات، وسجل التقارير.
+            السجلات المنشورة ثابتة، والتقرير الجديد بيبقى لشهر جديد من قسم تقارير الطلاب.
+          </p>
+          <StudentProgress reports={myReports}
+            studentNameOf={(id) => studentName(id)}
+            teacherNameOf={() => profile.name || "مدرس الكورس"} />
+        </>)}
+        {section === "messages" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">✉️ رسائل الطلاب</h2>
       {/* ---------- رسائل الطلاب ---------- */}
       <section id="portal-messages" className={`${cardCls} scroll-mt-6`}>
         <h2 className="text-xl font-extrabold text-navy-900">
@@ -360,6 +438,9 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
           })}
         </div>
       </section>
+        </>)}
+        </div>
+      </div>
       <MessageToast text={toast} onClick={openMessages} onDismiss={() => setToast("")} />
     </div>
   );

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { COURSES } from "@/data/courses";
 import {
   currentMonth, defaultSkillsForCourse, deleteReport, fetchTeacherReports,
-  isActiveEnrollment, saveReport,
+  formatTime, groupSchedule, isActiveEnrollment, saveReport,
   type AttendanceRow, type Enrollment, type PortalGroup, type Profile,
   type ReportSkill, type StudentReport,
 } from "@/lib/supabase/portal";
@@ -160,35 +160,57 @@ export default function TeacherReports({ profile, groups, enrollments, attendanc
           {" "}من {active.length} اتنشروا
         </span>
       </div>
-      <ul className="mt-3 divide-y divide-navy-100/70 rounded-2xl ring-1 ring-navy-100/70">
-        {active.length === 0 && (
-          <li className="px-4 py-3 font-medium text-navy-700/85">لسه ما فيش طلاب في جروباتك.</li>
+      {/* الليستة متظمة بالجروبات: هيدر كل جروب وتحته طلابه، يشتغل طالب طالب */}
+      <div className="mt-3 space-y-4">
+        {groups.length === 0 && (
+          <p className="rounded-2xl px-4 py-3 font-medium text-navy-700/85 ring-1 ring-navy-100/70">لسه ما فيش جروبات متعينة ليك.</p>
         )}
-        {active.map((e) => {
-          const g = groupOf(e);
-          const rep = reports.find((r) => r.enrollment_id === e.id && r.month === month);
-          const status = rep?.published ? "✅ منشور" : rep ? "📝 مسودة" : "⏳ لسه ما اتعملش";
+        {groups.map((g) => {
+          const students = active.filter((e) => e.group_id === g.id);
+          const done = students.filter((e) =>
+            reports.some((r) => r.enrollment_id === e.id && r.month === month && r.published)).length;
           return (
-            <li key={e.id}>
-              <button type="button"
-                className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start transition hover:bg-brand-50 ${enrollmentId === e.id ? "bg-brand-50" : ""}`}
-                onClick={() => {
-                  setEnrollmentId(e.id);
-                  document.getElementById("report-form")?.scrollIntoView({ behavior: "smooth" });
-                }}>
-                <span className="font-bold text-navy-900">
-                  🎓 {e.profiles?.name || "طالب"}
-                  <span className="font-semibold text-navy-700/80"> · {g?.course} · {g?.level} · جروب {g?.name}</span>
+            <div key={g.id} className="overflow-hidden rounded-2xl ring-1 ring-navy-100/70">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-navy-900 px-4 py-3 text-white">
+                <span className="font-extrabold">
+                  👥 {g.course} · {g.level} · جروب {g.name}
+                  <span className="ms-2 font-bold text-brand-100">
+                    📅 {groupSchedule(g).map((x) => `${x.day} ${formatTime(x.time)}`).join(" · ") || "لسه ما فيش مواعيد"}
+                  </span>
                 </span>
-                <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${rep?.published
-                  ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                  : rep ? "bg-amber-50 text-amber-700 ring-amber-200"
-                  : "bg-navy-50 text-navy-700 ring-navy-100"}`}>{status}</span>
-              </button>
-            </li>
+                <span className={`rounded-full px-3 py-1 text-sm font-extrabold ${done === students.length && students.length > 0 ? "bg-emerald-500 text-white" : "bg-white/15 text-white"}`}>
+                  {done} من {students.length} تقارير اتنشرت
+                </span>
+              </div>
+              <ul className="divide-y divide-navy-100/70">
+                {students.length === 0 && (
+                  <li className="px-4 py-3 font-medium text-navy-700/85">لسه ما فيش طلاب في الجروب ده.</li>
+                )}
+                {students.map((e) => {
+                  const rep = reports.find((r) => r.enrollment_id === e.id && r.month === month);
+                  const status = rep?.published ? "✅ منشور" : rep ? "📝 مسودة" : "⏳ لسه ما اتعملش";
+                  return (
+                    <li key={e.id}>
+                      <button type="button"
+                        className={`flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-start transition hover:bg-brand-50 ${enrollmentId === e.id ? "bg-brand-50" : ""}`}
+                        onClick={() => {
+                          setEnrollmentId(e.id);
+                          document.getElementById("report-form")?.scrollIntoView({ behavior: "smooth" });
+                        }}>
+                        <span className="font-bold text-navy-900">🎓 {e.profiles?.name || "طالب"}</span>
+                        <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${rep?.published
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                          : rep ? "bg-amber-50 text-amber-700 ring-amber-200"
+                          : "bg-navy-50 text-navy-700 ring-navy-100"}`}>{status}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           );
         })}
-      </ul>
+      </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <select className={inputCls} value={enrollmentId} onChange={(e) => setEnrollmentId(e.target.value)}>

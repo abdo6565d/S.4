@@ -21,6 +21,7 @@ import {
 } from "@/lib/supabase/portal";
 import TeacherPortal from "@/components/portal/TeacherPortal";
 import StudentReports from "@/components/portal/StudentReports";
+import StudentProgress from "@/components/portal/StudentProgress";
 import { NotificationBell, MessageToast } from "@/components/portal/PortalNotifications";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
@@ -41,7 +42,7 @@ export default function PortalPage() {
   /** العرض الحالي بعد الدخول — الحساب المزدوج يقدر يبدل بينهم. */
   const [view, setView] = useState<"student" | "teacher" | "admin">("student");
   /** قسم داشبورد الطالب الحالي — كل قسم في عرض لوحده زي الأدمن. */
-  const [section, setSection] = useState<"overview" | "courses" | "attendance" | "reports" | "messages">("overview");
+  const [section, setSection] = useState<"overview" | "courses" | "attendance" | "reports" | "progress" | "messages">("overview");
   const [messages, setMessages] = useState<PortalMessage[]>([]);
   const [reports, setReports] = useState<StudentReport[]>([]);
   const knownReportIds = useRef<Set<string> | null>(null);
@@ -278,7 +279,7 @@ export default function PortalPage() {
   const openToast = () => openSection(toast.includes("تقرير") ? "reports" : "messages");
 
   return (
-    <main dir="rtl" className={`mx-auto px-4 py-10 sm:px-6 ${view === "student" ? "max-w-6xl" : "max-w-4xl"}`}>
+    <main dir="rtl" className={`mx-auto px-4 py-10 sm:px-6 ${view === "admin" ? "max-w-4xl" : "max-w-6xl"}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold text-navy-900">
           أهلًا {profile.name || "بيك"} 👋
@@ -347,6 +348,7 @@ export default function PortalPage() {
                 { key: "courses", label: "📚 كورساتي", badge: 0 },
                 ...(profile.show_attendance ? [{ key: "attendance" as const, label: "✅ الحضور والغياب", badge: 0 }] : []),
                 { key: "reports", label: "📋 تقاريري", badge: unreadReports },
+                { key: "progress", label: "📈 تطور الطالب", badge: 0 },
                 { key: "messages", label: "✉️ رسائل إلى المدرس", badge: unreadCount },
               ] as const).map((item) => (
                 <button key={item.key} type="button" onClick={() => openSection(item.key)}
@@ -530,6 +532,18 @@ export default function PortalPage() {
               teacherNames={Object.fromEntries(Object.values(teachersById).map((t) => [t.id, t.name]))} />
           </div>
 
+          </>)}
+          {section === "progress" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">📈 تطور الطالب</h2>
+          <p className="mt-1 font-medium text-navy-700/85">
+            تطورك في كل كورس شهر بشهر: منحنى مهاراتك ورحلة مستوياتك من أول تقرير لآخر تقرير.
+          </p>
+          <div className="mt-4">
+            <StudentProgress reports={reports}
+              studentNameOf={() => profile.name}
+              teacherNameOf={(id) => teachersById[id]?.name || "مدرس الكورس"}
+              emptyText="لسه ما فيش تقارير منشورة ليك، فتطورك شهر بشهر هيظهر هنا أول ما مدرسك ينشر أول تقرير 📈" />
+          </div>
           </>)}
           {section === "messages" && (<>
           <h2 id="portal-messages" className="scroll-mt-6 text-2xl font-extrabold text-navy-900">

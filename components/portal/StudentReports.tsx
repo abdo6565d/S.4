@@ -4,7 +4,7 @@
  * بيتعامل معاه، متجمعة وموسومة بالكورس والمدرس. خريطة مستويات
  * (مكتمل/أنت هنا/مقفول)، حلقة تقدم، XP، شارات، مهارات، PDF.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { asset } from "@/lib/asset";
 import type { StudentReport } from "@/lib/supabase/portal";
@@ -37,11 +37,14 @@ function ReportCard({ r, studentName, teacherName }: {
   const xp = reportXp(r);
   const xpNext = r.level_number * 500 + 500;
   const ring = 2 * Math.PI * 34;
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
   return (
-    <article className={`${cardCls} overflow-hidden !p-0`}>
+    <article ref={cardRef} className={`${cardCls} overflow-hidden !p-0`}>
       <div className="bg-navy-900 p-6 text-white">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Image src={asset("/logo/mindivora-logo.png")} alt="Mindivora" width={150} height={90} className="h-12 w-auto" />
+          <Image src={asset("/logo/mindivora-logo-light.png")} alt="Mindivora" width={150} height={90} className="h-12 w-auto" />
           <span className="rounded-full bg-brand-500 px-4 py-1.5 font-extrabold">
             {r.course} · المستوى {r.level_number} من {r.total_levels}
           </span>
@@ -171,11 +174,22 @@ function ReportCard({ r, studentName, teacherName }: {
           <span className="inline-flex h-16 w-16 rotate-[-8deg] items-center justify-center rounded-full text-center text-[11px] font-extrabold leading-tight text-brand-600 ring-2 ring-brand-500">
             Mindivora<br />تقرير معتمد ✓
           </span>
-          <button type="button"
-            className="rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white transition hover:bg-brand-600"
-            onClick={() => void downloadReportPdf(r, studentName, teacherName)}>
-            ⬇️ تحميل التقرير PDF
-          </button>
+          <span data-pdf-hide className="flex flex-col items-end gap-1">
+            <button type="button" disabled={pdfBusy}
+              className="rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white transition hover:bg-brand-600 disabled:opacity-50"
+              onClick={() => void (async () => {
+                if (!cardRef.current) return;
+                setPdfBusy(true); setPdfError("");
+                try {
+                  await downloadReportPdf(cardRef.current,
+                    `Mindivora-Report-${r.course.replace(/\s+/g, "-")}-${r.month}`);
+                } catch { setPdfError("تحميل الـPDF ما تمش، جرب تاني."); }
+                finally { setPdfBusy(false); }
+              })()}>
+              {pdfBusy ? "بيجهز الـPDF…" : "⬇️ تحميل التقرير PDF"}
+            </button>
+            {pdfError && <span className="text-sm font-bold text-red-600">{pdfError}</span>}
+          </span>
         </div>
       </div>
     </article>
