@@ -86,6 +86,7 @@ export default function PortalManager(
   const [paymentsMissing, setPaymentsMissing] = useState(false);
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [passwordsMissing, setPasswordsMissing] = useState(false);
+  const [passwordsError, setPasswordsError] = useState("");
   const [shownPw, setShownPw] = useState<Record<string, boolean>>({});
   const topRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
@@ -126,8 +127,24 @@ export default function PortalManager(
     if (a.status === "fulfilled") setAttendance(a.value);
     if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
     else setPaymentsMissing(true);
-    if (pw.status === "fulfilled") { setPasswords(pw.value); setPasswordsMissing(false); }
-    else setPasswordsMissing(true);
+    if (pw.status === "fulfilled") { setPasswords(pw.value); setPasswordsMissing(false); setPasswordsError(""); }
+    else {
+      setPasswordsMissing(true);
+      const raw = pw.reason instanceof Error ? pw.reason.message
+        : (pw.reason as { message?: string; code?: string })?.message ?? String(pw.reason ?? "");
+      const code = (pw.reason as { code?: string })?.code ?? "";
+      setPasswordsError(
+        /not-admin/i.test(raw)
+          ? "حسابك الحالي مش متعلم كأدمن في قاعدة البيانات، فالدالة رفضت تجيب الباسوردات."
+          : /permission denied|42501/i.test(raw + code)
+            ? "صلاحيات دالة الباسوردات ناقصة في Supabase، أو أنت مش مسجل دخولك بإيميل الأدمن."
+            : /does not exist|PGRST202|schema cache|404/i.test(raw + code)
+              ? "دالة جلب الباسوردات لسه مش موجودة في Supabase."
+              : /jwt|401|unauthorized|not authenticated/i.test(raw + code)
+                ? "جلسة الدخول مش صالحة. سجل خروج وادخل تاني بإيميل وباسورد الأدمن."
+                : `سبب الخطأ: ${raw || code || "غير معروف"}`,
+      );
+    }
     const coreFailed = [s, g, e].some((r) => r.status === "rejected");
     setError(coreFailed
       ? "في بيانات مش قادر أجيبها. اتأكد إنك مسجل دخولك كأدمن وإن ملفات إعداد البورتال اتشغلت في SQL Editor."
@@ -264,8 +281,8 @@ export default function PortalManager(
       )}
       {passwordsMissing && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
-          ⚠️ باسوردات الطلاب لسه مش بتظهر. شغل ملف supabase/portal-update-2.sql مرة واحدة
-          في SQL Editor، وحدّث دالة create-student من ملفها في Edge Functions.
+          ⚠️ باسوردات الطلاب لسه مش بتظهر. {passwordsError} الحل خطوة واحدة:
+          شغل ملف supabase/fix-passwords.sql مرة واحدة في SQL Editor وبعدين حدّث الصفحة.
           باقي الأقسام شغالة عادي.
         </p>
       )}
