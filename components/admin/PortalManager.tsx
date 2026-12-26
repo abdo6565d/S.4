@@ -19,7 +19,7 @@ import {
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
   type Profile, type PortalGroup, type Enrollment, type EnrollmentEvent, type AttendanceRow,
-  type Payment, type ScheduleSlot, type Expense,
+  type Payment, type ScheduleSlot, type Expense, type StudentReport,
 } from "@/lib/supabase/portal";
 import {
   downloadInvoicePdf, downloadInvoicePng, type InvoiceData,
@@ -126,6 +126,9 @@ export default function PortalManager(
   } | null>(null);
   const [rateEdits, setRateEdits] = useState<Record<string, string>>({});
   const [openSessionsTeacher, setOpenSessionsTeacher] = useState("");
+  const [reports, setReports] = useState<StudentReport[]>([]);
+  const [reportsMissing, setReportsMissing] = useState(false);
+  const [openReportsTeacher, setOpenReportsTeacher] = useState("");
   const [expenseQ, setExpenseQ] = useState("");
   const [activityQ, setActivityQ] = useState("");
   const [activityMonth, setActivityMonth] = useState("");
@@ -158,10 +161,10 @@ export default function PortalManager(
   const [editingTeacher, setEditingTeacher] = useState<Profile | null>(null);
 
   const load = useCallback(async () => {
-    const [s, t, adm, g, e, a, p, pw, ev, ex] = await Promise.allSettled([
+    const [s, t, adm, g, e, a, p, pw, ev, ex, rp] = await Promise.allSettled([
       fetchStudents(), fetchTeachers(), fetchAdmins(), fetchGroups(), fetchAllEnrollments(),
       fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(), fetchEnrollmentEvents(),
-      fetchExpenses(),
+      fetchExpenses(), fetchTeacherReports(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (t.status === "fulfilled") { setTeachers(t.value); setTeachersMissing(false); }
@@ -173,6 +176,8 @@ export default function PortalManager(
     else setEventsMissing(true);
     if (ex.status === "fulfilled") { setExpenses(ex.value); setExpensesMissing(false); }
     else setExpensesMissing(true);
+    if (rp.status === "fulfilled") { setReports(rp.value); setReportsMissing(false); }
+    else setReportsMissing(true);
     if (a.status === "fulfilled") setAttendance(a.value);
     if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
     else setPaymentsMissing(true);
@@ -378,6 +383,38 @@ export default function PortalManager(
       .map((s) => ({ ...s, studentsCount: s.students.size }))
       .sort((x, y) => x.date.localeCompare(y.date) || x.group.localeCompare(y.group));
   }, [attendance, enrollments, groups]);
+  /**
+   * اكتمال تقارير مدرس في شهر: المتوقع = اشتراكات طلاب جروباته اللي كانت
+   * شغالة في الشهر ده (تقرير لكل طالب × جروب). المنشور بس هو المكتمل،
+   * والمسودة بتتسمى ناقصة. بيرجع الناقصين بالاسم والجروب والكورس.
+   */
+  const teacherReportsStatus = useCallback((teacherId: string, m: string) => {
+    const myGroupIds = new Set(groups.filter((g) => g.teacher_id === teacherId).map((g) => g.id));
+    const expected = enrollments.filter((e) => {
+      if (!myGroupIds.has(e.group_id)) return false;
+      const joinedMonth = (e.created_at || "").slice(0, 7);
+      const endedMonth = e.ended_month ?? (e.status === "ended" ? (e.ended_at || "").slice(0, 7) : "");
+      if (joinedMonth && joinedMonth > m) return false;
+      if (endedMonth && endedMonth < m) return false;
+      return true;
+    });
+    const mine = reports.filter((r) => r.teacher_id === teacherId && r.month === m);
+    // تقرير متوقع لكل اشتراك (طالب × كورس/جروب): الطالب في كورسين = تقريرين.
+    const rows = expected.map((e) => {
+      const rep = mine.find((r) => r.enrollment_id === e.id)
+        ?? mine.find((r) => r.student_id === e.student_id && r.group_id === e.group_id);
+      const g = groups.find((x) => x.id === e.group_id);
+      return {
+        enrollmentId: e.id,
+        student: students.find((x) => x.id === e.student_id)?.name || e.profiles?.name || "طالب",
+        group: g?.name ?? "", course: g?.course ?? "", level: g?.level ?? "",
+        draft: Boolean(rep) && !rep?.published, published: Boolean(rep?.published),
+      };
+    });
+    const missing = rows.filter((x) => !x.published);
+    const doneList = rows.filter((x) => x.published);
+    return { expected: expected.length, done: doneList.length, missing, doneList };
+  }, [reports, enrollments, groups, students]);
   const today = new Date();
   const weekStart = new Date(today);
   weekStart.setDate(today.getDate() - ((today.getDay() + 1) % 7));
@@ -982,6 +1019,12 @@ export default function PortalManager(
           }));
         return (
           <div className="space-y-6">
+            {reportsMissing && (
+              <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+                ⚠️ تقارير الطلاب لسه مش متفعل في Supabase، فعمود اكتمال التقارير
+                مش هيظهر صح. شغل ملف supabase/portal-update-10.sql مرة واحدة في SQL Editor.
+              </p>
+            )}
             {expensesMissing && (
               <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
                 ⚠️ النفقات والمرتبات لسه مش جاهزة في Supabase. شغل ملف
@@ -1005,13 +1048,15 @@ export default function PortalManager(
               </div>
               <p className="mt-1 font-medium text-navy-700/85">
                 مرتب كل مدرس = سيشنز الشهر المختار اللي علّم حضورها × سعر السيشن
-                بتاعه (بيتعدل من جدول المدرسين). دوس «احسب المرتب» تشوف الحساب،
-                وبعدين «ادفعها كنفقة» تتسجل في نفقات الشهر.
+                بتاعه (بيتعدل من جدول المدرسين). قبل ما تحسب أو تدفع، عمود
+                «تقارير الشهر» بيبين المدرس رفع كام تقرير من تقارير طلابه،
+                ومين بالظبط اللي لسه ناقص.
               </p>
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[760px] border-collapse text-[15px]">
+                <table className="w-full min-w-[980px] border-collapse text-[15px]">
                   <thead><tr>
                     <th className={thCls}>المدرس</th><th className={thCls}>سيشنز {labelOf(expensesMonth)}</th>
+                    <th className={thCls}>📝 تقارير الشهر</th>
                     <th className={thCls}>سعر السيشن</th>
                     <th className={thCls}>المرتب المستحق</th><th className={thCls}>إجراءات</th>
                   </tr></thead>
@@ -1023,11 +1068,30 @@ export default function PortalManager(
                         && x.teacher_id === t.id && x.salary_month === expensesMonth);
                       const log = teacherSessions(t.id, expensesMonth);
                       const logOpen = openSessionsTeacher === t.id;
+                      const repStatus = teacherReportsStatus(t.id, expensesMonth);
+                      const repOpen = openReportsTeacher === t.id;
                       return (
                         <>
                         <tr key={t.id}>
                           <td className={tdCls}><span className="font-extrabold">👨‍🏫 {t.name}</span></td>
                           <td className={tdCls}><b>{stats.sessions}</b> سيشن</td>
+                          <td className={tdCls}>
+                            {repStatus.expected === 0
+                              ? <span className="text-navy-700/70">ما فيش طلاب في جروباته الشهر ده</span>
+                              : (<>
+                                  {repStatus.missing.length === 0
+                                    ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
+                                        كاملة ✅ {repStatus.done}/{repStatus.expected} تقرير منشور
+                                      </span>
+                                    : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>
+                                        ناقصة ⚠️ {repStatus.done}/{repStatus.expected} — فاضل {repStatus.missing.length}
+                                      </span>}{" "}
+                                  <button type="button" className={smallCls}
+                                    onClick={() => setOpenReportsTeacher(repOpen ? "" : t.id)}>
+                                    تفاصيل التقارير {repOpen ? "▴" : "▾"}
+                                  </button>
+                                </>)}
+                          </td>
                           <td className={tdCls}>{rate > 0 ? money(rate) : <span className="text-amber-700">لسه ما اتحددش</span>}</td>
                           <td className={tdCls}><b>{money(stats.sessions * rate)}</b>
                             {paid && <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
@@ -1048,9 +1112,55 @@ export default function PortalManager(
                               onClick={() => exportTeacherCsv(t)}>📊 إكسل</button>
                           </td>
                         </tr>
+                        {repOpen && repStatus.expected > 0 && (
+                          <tr key={`${t.id}-reports`}>
+                            <td className={tdCls} colSpan={6}>
+                              <p className="font-extrabold text-navy-900">
+                                📝 تقارير {t.name} في {labelOf(expensesMonth)}: اترفع {repStatus.done} من {repStatus.expected} متوقع
+                                (تقرير لكل طالب في كل كورس/جروب)
+                              </p>
+                              {repStatus.missing.length > 0 && (
+                                <p className="mt-2 font-extrabold text-red-700">
+                                  ⚠️ الناقص ({repStatus.missing.length}):
+                                </p>
+                              )}
+                              <ul className="mt-2 divide-y divide-navy-100/70">
+                                {repStatus.missing.map((x) => (
+                                  <li key={x.enrollmentId}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-2 font-semibold text-navy-900">
+                                    <span>🎓 {x.student}</span>
+                                    <span className="font-medium text-navy-700/85">
+                                      👥 {x.course} — جروب {x.group}{x.level ? ` · ${x.level}` : ""}
+                                      {x.draft
+                                        ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>مسودة لسه ما اتنشرتش</span>
+                                        : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>ما اتعملش خالص</span>}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                              {repStatus.doneList.length > 0 && (<>
+                                <p className="mt-3 font-extrabold text-emerald-700">
+                                  ✅ اللي اتعمل واتنشر ({repStatus.doneList.length}):
+                                </p>
+                                <ul className="mt-1 divide-y divide-navy-100/70">
+                                  {repStatus.doneList.map((x) => (
+                                    <li key={x.enrollmentId}
+                                      className="flex flex-wrap items-center justify-between gap-2 py-2 font-semibold text-navy-900">
+                                      <span>🎓 {x.student}</span>
+                                      <span className="font-medium text-navy-700/85">
+                                        👥 {x.course} — جروب {x.group}{x.level ? ` · ${x.level}` : ""}
+                                        <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>منشور ✅</span>
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </>)}
+                            </td>
+                          </tr>
+                        )}
                         {logOpen && (
                           <tr key={`${t.id}-log`}>
-                            <td className={tdCls} colSpan={5}>
+                            <td className={tdCls} colSpan={6}>
                               <p className="font-extrabold text-navy-900">
                                 📋 سيشنز {t.name} في {labelOf(expensesMonth)} ({log.length} سيشن)
                               </p>
@@ -1101,6 +1211,29 @@ export default function PortalManager(
                       ⚠️ سعر السيشن لسه صفر — حدده الأول من جدول المدرسين.
                     </p>
                   )}
+                  {(() => {
+                    const rs = teacherReportsStatus(salaryCalc.teacherId, salaryCalc.month);
+                    return rs.expected > 0 && rs.missing.length > 0 ? (
+                      <div className="mt-3 rounded-2xl bg-red-500/15 p-3 ring-1 ring-red-400/40">
+                        <p className="font-extrabold text-red-200">
+                          ⚠️ قبل الدفع: تقارير الشهر ناقصة — اتنشر {rs.done} من {rs.expected}،
+                          وفاضل {rs.missing.length}:
+                        </p>
+                        <ul className="mt-1 font-semibold text-white/90">
+                          {rs.missing.map((x) => (
+                            <li key={x.enrollmentId}>
+                              • {x.student} — {x.course} · جروب {x.group}
+                              {x.draft ? " (مسودة لسه ما اتنشرتش)" : " (ما اتعملش)"}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : rs.expected > 0 ? (
+                      <p className="mt-3 font-extrabold text-emerald-300">
+                        ✅ تقارير الشهر كاملة: {rs.done}/{rs.expected} تقرير منشور.
+                      </p>
+                    ) : null;
+                  })()}
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" className={btnCls} disabled={salaryCalc.amount <= 0}
                       onClick={() => { void (async () => {
