@@ -5,6 +5,7 @@ import AppProviders from "@/components/providers/AppProviders";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import FacebookFloat from "@/components/layout/FacebookFloat";
+import ChatAssistant from "@/components/layout/ChatAssistant";
 import PageTransition from "@/components/animations/PageTransition";
 
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <PageTransition>{children}</PageTransition>
           <Footer />
           <FacebookFloat />
+          <ChatAssistant />
         </AppProviders>
       </body>
     </html>
