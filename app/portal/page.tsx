@@ -310,10 +310,15 @@ export default function PortalPage() {
             {activeEnrollments.map((e) => {
               const g = e.portal_groups;
               const schedule = groupSchedule(g);
-              const monthPay = payments.find(
+              const monthPays = payments.filter(
                 (p) => p.enrollment_id === e.id && p.month === currentMonth());
-              const remaining = monthPay
-                ? Math.max(0, Number(monthPay.amount_due) - Number(monthPay.amount_paid))
+              const monthDue = monthPays.reduce((sum, p) => sum + Number(p.amount_due || 0), 0);
+              const monthPaid = monthPays.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+              const monthStatus = monthPays.length === 0 ? null
+                : monthPaid <= 0 ? "unpaid"
+                : monthDue > 0 && monthPaid >= monthDue ? "full" : "partial";
+              const remaining = monthPays.length
+                ? Math.max(0, monthDue - monthPaid)
                 : Math.max(0, Number(e.amount_total) - Number(e.amount_paid));
               const monthLabel = new Date().toLocaleDateString("ar-EG", { month: "long" });
               return (
@@ -331,12 +336,12 @@ export default function PortalPage() {
                     {profile.show_payment && e.show_payment && (
                       <div className="flex justify-between">
                         <dt className="text-navy-700/70">دفع شهر {monthLabel}</dt>
-                        <dd className={`font-extrabold ${(monthPay?.status ?? e.payment_status) === "full" ? "text-emerald-600" : "text-amber-600"}`}>
-                          {!monthPay
+                        <dd className={`font-extrabold ${monthStatus === "full" ? "text-emerald-600" : "text-amber-600"}`}>
+                          {!monthStatus
                             ? "لسه ما اتسجلش دفع الشهر ده"
-                            : monthPay.status === "full"
+                            : monthStatus === "full"
                               ? "مدفوع بالكامل ✅"
-                              : monthPay.status === "partial"
+                              : monthStatus === "partial"
                                 ? `جزئي — المتبقي ${remaining.toLocaleString("ar-EG")} ج.م`
                                 : "لسه ما اتدفعش"}
                         </dd>

@@ -22,7 +22,13 @@ export interface Payment {
   id: string; enrollment_id: string; student_id: string; month: string;
   amount_due: number; amount_paid: number;
   status: "full" | "partial" | "unpaid"; note: string; created_at: string;
+  /** تحديث 7: نوع الدفع — شهري أو بالسيشن. غايب قبل تشغيل الـSQL = شهري. */
+  payment_type?: "monthly" | "session";
+  session_date?: string | null;
+  sessions_count?: number;
 }
+export const paymentTypeLabel = (p?: Payment | null): string =>
+  p?.payment_type === "session" ? "بالسيشن" : "شهري";
 export const WEEK_DAYS = ["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة"];
 export function currentMonth(): string {
   const d = new Date();
@@ -500,13 +506,47 @@ export async function markMessageRead(id: string) {
 
 /* ---------- الدفع الشهري ---------- */
 export async function savePayment(input: {
+  id?: string;
   enrollment_id: string; student_id: string; month: string;
   amount_due: number; amount_paid: number;
   status: "full" | "partial" | "unpaid"; note?: string;
+  payment_type?: "monthly" | "session";
+  session_date?: string | null; sessions_count?: number;
 }) {
-  const { error } = await sb().from("payments")
-    .upsert({ note: "", ...input }, { onConflict: "enrollment_id,month" });
-  if (error) throw error;
+  const { id, ...rest } = input;
+  const payload = {
+    note: "", payment_type: "monthly" as const,
+    session_date: null, sessions_count: 0, ...rest,
+  };
+  const save = async (body: Record<string, unknown>) => {
+    if (id) return sb().from("payments").update(body).eq("id", id);
+    if (payload.payment_type === "monthly") {
+      // دفعة شهرية واحدة لكل اشتراك في الشهر: لو موجودة تتعدل مش تتكرر.
+      const { data: existing } = await sb().from("payments").select("id")
+        .eq("enrollment_id", payload.enrollment_id).eq("month", payload.month)
+        .or("payment_type.eq.monthly,payment_type.is.null").limit(1);
+      if (existing?.[0]?.id) {
+        return sb().from("payments").update(body).eq("id", existing[0].id);
+      }
+    }
+    return sb().from("payments").insert(body);
+  };
+  const { error } = await save(payload);
+  if (!error) return;
+  // توافق خلفي: لو أعمدة نوع الدفع لسه ما اتضافتش (portal-update-7.sql)
+  // الدفع الشهري يتحفظ بالشكل القديم.
+  const msg = (error as { message?: string }).message ?? "";
+  if (/payment_type|session_date|sessions_count|column|schema cache/i.test(msg)
+      && payload.payment_type === "monthly") {
+    const { payment_type: _t, session_date: _d, sessions_count: _c, ...legacy } = payload;
+    const retry = await save(legacy);
+    if (!retry.error) return;
+    throw retry.error;
+  }
+  if (/payment_type|session_date|sessions_count|column|schema cache/i.test(msg)) {
+    throw new Error("الدفع بالسيشن محتاج ملف supabase/portal-update-7.sql يتشغل مرة واحدة في SQL Editor.");
+  }
+  throw error;
 }
 export async function deletePayment(id: string) {
   const { error } = await sb().from("payments").delete().eq("id", id);

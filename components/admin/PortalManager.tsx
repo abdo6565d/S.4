@@ -13,7 +13,7 @@ import {
   createStudentAccount, createTeacherAccount,
   updateStudentVisibility, updateProfile, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
-  exitEnrollment, reactivateEnrollment, isActiveEnrollment,
+  exitEnrollment, reactivateEnrollment, isActiveEnrollment, paymentTypeLabel,
   savePayment, deletePayment,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
@@ -122,7 +122,8 @@ export default function PortalManager(
   });
   const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
-  const [payForm, setPayForm] = useState({ enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "" });
+  const [payForm, setPayForm] = useState({ id: "", enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "", payment_type: "monthly" as "monthly" | "session", session_date: "", sessions_count: "1" });
+  const [paymentsMonth, setPaymentsMonth] = useState(currentMonth());
   const [exitTarget, setExitTarget] = useState<Enrollment | null>(null);
   const [exitForm, setExitForm] = useState({ month: currentMonth(), reason: "خلصت المستوى ورفضت المستوى اللي بعده", other: "" });
   const [historyStudent, setHistoryStudent] = useState<Profile | null>(null);
@@ -228,6 +229,16 @@ export default function PortalManager(
   const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
   const paymentOf = useCallback((enrollmentId: string, m: string) =>
     payments.find((p) => p.enrollment_id === enrollmentId && p.month === m), [payments]);
+  /** تجميع دفعات اشتراك في شهر (شهري + بالسيشن) لحالة واحدة واضحة. */
+  const monthAggregate = useCallback((enrollmentId: string, m: string) => {
+    const rows = payments.filter((p) => p.enrollment_id === enrollmentId && p.month === m);
+    if (!rows.length) return null;
+    const due = rows.reduce((sum, p) => sum + Number(p.amount_due || 0), 0);
+    const paid = rows.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+    const status: Payment["status"] = paid <= 0 ? "unpaid"
+      : due > 0 && paid >= due ? "full" : "partial";
+    return { rows, due, paid, status };
+  }, [payments]);
   const activeEnrollments = enrollments.filter(isActiveEnrollment);
   const endedEnrollments = enrollments.filter((e) => !isActiveEnrollment(e));
   const missingThisMonth = activeEnrollments.filter((e) => !paymentOf(e.id, month));
@@ -260,11 +271,14 @@ export default function PortalManager(
   const monthPayments = payments.filter((x) => x.month === month);
   const collected = monthPayments.reduce((sum, x) => sum + Number(x.amount_paid || 0), 0);
   const dueTotal = monthPayments.reduce((sum, x) => sum + Number(x.amount_due || 0), 0);
-  const payCounts = {
-    full: monthPayments.filter((x) => x.status === "full").length,
-    partial: monthPayments.filter((x) => x.status === "partial").length,
-    unpaid: monthPayments.filter((x) => x.status === "unpaid").length,
-  };
+  const payCounts = (() => {
+    const counts = { full: 0, partial: 0, unpaid: 0 };
+    for (const e of activeEnrollments) {
+      const agg = monthAggregate(e.id, month);
+      if (agg) counts[agg.status] += 1;
+    }
+    return counts;
+  })();
   const sessionsThisMonth = new Set(
     attendance.filter((a) => a.session_date >= monthStart && a.session_date <= monthEnd)
       .map((a) => `${a.enrollment_id}|${a.session_date}`),
@@ -519,7 +533,10 @@ export default function PortalManager(
                                 const enr = enrollments.find((e) => e.id === pay.enrollment_id);
                                 return (
                                   <p key={pay.id} className="mt-2 flex flex-wrap items-center font-medium text-navy-800">
-                                    💰 دفع {enr?.portal_groups?.name || "الجروب"}:
+                                    💰 دفع {paymentTypeLabel(pay)} — {enr?.portal_groups?.name || "الجروب"}
+                                    {enr?.portal_groups?.course ? ` · ${enr.portal_groups.course}` : ""}
+                                    {pay.payment_type === "session" && pay.sessions_count ? ` · ${pay.sessions_count} سيشن` : ""}
+                                    {pay.payment_type === "session" && pay.session_date ? <> · <span dir="ltr">{pay.session_date}</span></> : ""}:
                                     {payChip(pay.status, pay.amount_paid, pay.amount_due)}
                                     <span className="ms-2 text-sm text-navy-700/75">
                                       مدفوع {Number(pay.amount_paid).toLocaleString("ar-EG")} من {Number(pay.amount_due).toLocaleString("ar-EG")} ج.م
@@ -795,7 +812,7 @@ export default function PortalManager(
                 const mine = activeEnrollments.filter((e) => e.student_id === s.id);
                 const mineEnded = endedEnrollments.filter((e) => e.student_id === s.id);
                 const monthly = mine.reduce((sum, e) =>
-                  sum + Number(paymentOf(e.id, month)?.amount_due ?? e.amount_total ?? 0), 0);
+                  sum + Number(monthAggregate(e.id, month)?.due ?? e.amount_total ?? 0), 0);
                 return (
                   <tr key={s.id}>
                     <td className={tdCls}>
@@ -850,11 +867,11 @@ export default function PortalManager(
                       {mine.length === 0 ? "—" : (
                         <span className="flex min-w-44 flex-col items-stretch gap-1.5">
                           {mine.map((e) => {
-                            const cur = paymentOf(e.id, month);
+                            const agg = monthAggregate(e.id, month);
                             return (
                               <span key={e.id} className="flex items-center whitespace-nowrap">
                                 <span className="text-sm font-medium text-navy-700/75">{e.portal_groups?.name}:</span>
-                                {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
+                                {agg ? payChip(agg.status, agg.paid, agg.due)
                                   : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
                               </span>
                             );
@@ -900,72 +917,152 @@ export default function PortalManager(
         </p>
       </section>
 
-      {/* ---------- جدول الاشتراكات والدفع الشهري ---------- */}
+      {/* ---------- الاشتراكات والدفع: عرض شهري واضح ---------- */}
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع الشهري</h2>
-          <div className="flex flex-wrap gap-2">
+          <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="month" className={`${inputCls} !w-auto !rounded-full !py-2`}
+              value={paymentsMonth} onChange={(e) => setPaymentsMonth(e.target.value || currentMonth())} />
             <button type="button" className={ghostCls} onClick={() => setModal("enroll")}>
               ➕ اشتراك في جروب تاني
             </button>
-            <button type="button" className={btnCls} onClick={() => setModal("payment")}>
-              💰 تسجيل / تعديل دفع شهر
+            <button type="button" className={btnCls}
+              onClick={() => {
+                setPayForm({ id: "", enrollment_id: "", month: paymentsMonth, amount_due: "1400", amount_paid: "", status: "partial", note: "", payment_type: "monthly", session_date: "", sessions_count: "1" });
+                setModal("payment");
+              }}>
+              💰 إضافة دفعة
             </button>
           </div>
         </div>
         <p className="mt-1 font-medium text-navy-700/85">
-          كل اشتراك له دفع لوحده كل شهر، وأول ما شهر جديد يبدأ هتلاقي تنبيه فوق
-          بأسماء اللي لسه ما اتسجلش دفعهم.
+          كل دفعة مربوطة بجروب وكورس معين ونوعها باين: شهري أو بالسيشن،
+          كاملة أو جزئية. اختار الشهر وشوف اتدفع إيه فيه لكل طالب وجروب،
+          وضيف أو عدّل أي دفعة بنفسك.
         </p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[820px] border-collapse text-[15px]">
-            <thead><tr>
-              <th className={thCls}>الطالب</th><th className={thCls}>الجروب · الكورس</th>
-              <th className={thCls}>دفع {monthLabel}</th><th className={thCls}>سجل الشهور</th>
-              <th className={thCls}>إجراءات</th>
-            </tr></thead>
-            <tbody>
-              {activeEnrollments.map((e) => {
-                const cur = paymentOf(e.id, month);
-                const history = payments.filter((p) => p.enrollment_id === e.id);
-                return (
-                  <tr key={e.id}>
-                    <td className={`${tdCls} font-extrabold`}>
-                      {e.profiles?.name || studentName(e.student_id)}
-                    </td>
-                    <td className={tdCls}>{e.portal_groups?.name} · {e.portal_groups?.course}</td>
-                    <td className={tdCls}>
-                      {cur ? payChip(cur.status, cur.amount_paid, cur.amount_due)
-                        : <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش ⚠️</span>}
-                    </td>
-                    <td className={tdCls}>
-                      {history.length === 0
-                        ? <span className="font-medium text-navy-700/75">لسه ما فيش دفعات</span>
-                        : history.map((p) => (
-                            <span key={p.id} className="inline-flex items-center">
-                              <span dir="ltr">{p.month}</span>:{payChip(p.status, p.amount_paid, p.amount_due)}
-                              <button type="button" className="ms-1 font-bold text-red-500" title="مسح دفع الشهر ده"
-                                onClick={() => confirmDelete(`دفع شهر ${p.month}`, () => deletePayment(p.id), "اتمسح دفع الشهر")}>✕</button>
+        {(() => {
+          const viewLabel = new Date(`${paymentsMonth}-01T00:00:00`)
+            .toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+          const viewPayments = payments.filter((x) => x.month === paymentsMonth)
+            .slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+          const viewDue = viewPayments.reduce((sum, x) => sum + Number(x.amount_due || 0), 0);
+          const viewPaid = viewPayments.reduce((sum, x) => sum + Number(x.amount_paid || 0), 0);
+          const missing = activeEnrollments.filter((e) => !monthAggregate(e.id, paymentsMonth));
+          const openEdit = (pay: Payment) => {
+            setPayForm({
+              id: pay.id, enrollment_id: pay.enrollment_id, month: pay.month,
+              amount_due: String(pay.amount_due), amount_paid: String(pay.amount_paid),
+              status: pay.status, note: pay.note ?? "",
+              payment_type: pay.payment_type === "session" ? "session" : "monthly",
+              session_date: pay.session_date ?? "",
+              sessions_count: String(pay.sessions_count || 1),
+            });
+            setModal("payment");
+          };
+          return (
+            <>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-100">
+                  <p className="text-2xl font-extrabold text-emerald-700">{viewPaid.toLocaleString("ar-EG")} ج.م</p>
+                  <p className="font-bold text-navy-800">اتدفع في {viewLabel}</p>
+                </div>
+                <div className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
+                  <p className="text-2xl font-extrabold text-navy-900">{viewDue.toLocaleString("ar-EG")} ج.م</p>
+                  <p className="font-bold text-navy-800">إجمالي المستحق المسجل</p>
+                </div>
+                <div className="rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-100">
+                  <p className="text-2xl font-extrabold text-amber-700">{Math.max(0, viewDue - viewPaid).toLocaleString("ar-EG")} ج.م</p>
+                  <p className="font-bold text-navy-800">لسه ما اتدفعش</p>
+                </div>
+              </div>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[900px] border-collapse text-[15px]">
+                  <thead><tr>
+                    <th className={thCls}>الطالب</th><th className={thCls}>الجروب · الكورس · الليفل</th>
+                    <th className={thCls}>نوع الدفع</th><th className={thCls}>المستحق / المدفوع</th>
+                    <th className={thCls}>الحالة</th><th className={thCls}>إجراءات</th>
+                  </tr></thead>
+                  <tbody>
+                    {viewPayments.map((pay) => {
+                      const enr = enrollments.find((e) => e.id === pay.enrollment_id);
+                      return (
+                        <tr key={pay.id}>
+                          <td className={`${tdCls} font-extrabold`}>
+                            {enr?.profiles?.name || studentName(pay.student_id)}
+                            {!isActiveEnrollment(enr) && (
+                              <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>خرج من الجروب</span>
+                            )}
+                          </td>
+                          <td className={tdCls}>
+                            {enr?.portal_groups?.name} · {enr?.portal_groups?.course}
+                            <span className="block text-sm font-medium text-navy-700/70">{enr?.portal_groups?.level}</span>
+                          </td>
+                          <td className={tdCls}>
+                            <span className={chip(pay.payment_type === "session"
+                              ? "bg-violet-50 text-violet-700 ring-violet-200"
+                              : "bg-sky-50 text-sky-700 ring-sky-200")}>
+                              {pay.payment_type === "session" ? "🎟️ بالسيشن" : "🗓️ شهري"}
                             </span>
-                          ))}
-                    </td>
-                    <td className={`${tdCls} whitespace-nowrap`}>
-                      <button type="button" className={smallCls}
-                        onClick={() => void act(() => updateEnrollment(e.id, { show_payment: !e.show_payment }), "اتحدثت إعدادات الظهور")}>
-                        {e.show_payment ? "اخفي الدفع عن الطالب" : "اظهر الدفع للطالب"}
-                      </button>{" "}
-                      <button type="button" className={`${smallCls} text-red-600`}
-                        onClick={() => confirmDelete("الاشتراك ده", () => deleteEnrollment(e.id), "اتمسح الاشتراك")}>🗑️ مسح الاشتراك</button>
-                    </td>
-                  </tr>
-                );
-              })}
-              {activeEnrollments.length === 0 && (
-                <tr><td className={tdCls} colSpan={5}>لسه ما فيش اشتراكات شغالة.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                            {pay.payment_type === "session" && (
+                              <span className="block text-sm font-medium text-navy-700/75">
+                                {pay.sessions_count ? `${pay.sessions_count} سيشن` : ""}
+                                {pay.session_date ? <> · <span dir="ltr">{pay.session_date}</span></> : ""}
+                              </span>
+                            )}
+                            {pay.note && <span className="block text-sm font-medium text-navy-700/75">{pay.note}</span>}
+                          </td>
+                          <td className={tdCls}>
+                            <b>{Number(pay.amount_paid).toLocaleString("ar-EG")}</b>
+                            {" من "}{Number(pay.amount_due).toLocaleString("ar-EG")} ج.م
+                            {Number(pay.amount_due) > Number(pay.amount_paid) && (
+                              <span className="block text-sm font-bold text-amber-700">
+                                المتبقي {(Number(pay.amount_due) - Number(pay.amount_paid)).toLocaleString("ar-EG")} ج.م
+                              </span>
+                            )}
+                          </td>
+                          <td className={tdCls}>{payChip(pay.status, pay.amount_paid, pay.amount_due)}</td>
+                          <td className={`${tdCls} whitespace-nowrap`}>
+                            <button type="button" className={smallCls} onClick={() => openEdit(pay)}>✏️ تعديل</button>{" "}
+                            <button type="button" className={`${smallCls} text-red-600`}
+                              onClick={() => confirmDelete("الدفعة دي", () => deletePayment(pay.id), "اتمسحت الدفعة")}>🗑️</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {missing.map((e) => (
+                      <tr key={`missing-${e.id}`} className="bg-red-50/40">
+                        <td className={`${tdCls} font-extrabold`}>{e.profiles?.name || studentName(e.student_id)}</td>
+                        <td className={tdCls}>
+                          {e.portal_groups?.name} · {e.portal_groups?.course}
+                          <span className="block text-sm font-medium text-navy-700/70">{e.portal_groups?.level}</span>
+                        </td>
+                        <td className={tdCls}>—</td>
+                        <td className={tdCls}>—</td>
+                        <td className={tdCls}>
+                          <span className={chip("bg-red-50 text-red-600 ring-red-200")}>لسه ما اتسجلش دفع {viewLabel} ⚠️</span>
+                        </td>
+                        <td className={`${tdCls} whitespace-nowrap`}>
+                          <button type="button" className={smallCls}
+                            onClick={() => {
+                              setPayForm({ id: "", enrollment_id: e.id, month: paymentsMonth, amount_due: String(e.amount_total || 1400), amount_paid: "", status: "partial", note: "", payment_type: "monthly", session_date: "", sessions_count: "1" });
+                              setModal("payment");
+                            }}>💰 سجل دفعة</button>
+                        </td>
+                      </tr>
+                    ))}
+                    {viewPayments.length === 0 && missing.length === 0 && (
+                      <tr><td className={tdCls} colSpan={6}>ما فيش دفعات ولا اشتراكات شغالة في {viewLabel}.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-sm font-medium text-navy-700/75">
+                إظهار الدفع للطالب من صف الطالب فوق، وسجل كل الشهور في «📜 نشاط الطلاب».
+              </p>
+            </>
+          );
+        })()}
       </section>
 
       {/* ---------- سجل اللي خرجوا من الجروبات ---------- */}
@@ -1376,40 +1473,53 @@ export default function PortalManager(
 
       {/* ---------- مودال دفع شهر ---------- */}
       {modal === "payment" && (
-        <Modal title="💰 تسجيل / تعديل دفع شهر"
-          hint="اختار الطالب والجروب والشهر — لو الدفع متسجل قبل كده هيظهر وتقدر تعدّله."
+        <Modal title={payForm.id ? "💰 تعديل دفعة" : "💰 إضافة دفعة"}
+          hint="كل دفعة مربوطة بجروب وكورس معين. اختار النوع: شهري لاشتراك الشهر، أو بالسيشن لدفع جلسات معينة، وكاملة أو جزئية."
           onClose={() => setModal(null)}>
           <div className="grid gap-3 sm:grid-cols-2">
             <select className={inputCls} value={payForm.enrollment_id}
               onChange={(e) => {
                 const enr = enrollments.find((x) => x.id === e.target.value);
-                const existing = e.target.value ? paymentOf(e.target.value, payForm.month) : undefined;
+                const existing = e.target.value && !payForm.id && payForm.payment_type === "monthly"
+                  ? payments.find((x) => x.enrollment_id === e.target.value && x.month === payForm.month && x.payment_type !== "session")
+                  : undefined;
                 setPayForm({
                   ...payForm, enrollment_id: e.target.value,
+                  id: existing?.id ?? payForm.id,
                   amount_due: String(existing?.amount_due ?? enr?.amount_total ?? 1400),
-                  amount_paid: String(existing?.amount_paid ?? ""),
-                  status: existing?.status ?? "partial",
-                  note: existing?.note ?? "",
+                  amount_paid: String(existing?.amount_paid ?? payForm.amount_paid ?? ""),
+                  status: existing?.status ?? payForm.status,
+                  note: existing?.note ?? payForm.note,
                 });
               }}>
               <option value="">اختار الطالب والجروب</option>
-              {activeEnrollments.map((e) => (
+              {enrollments.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {(e.profiles?.name || studentName(e.student_id))} — {e.portal_groups?.name}
+                  {(e.profiles?.name || studentName(e.student_id))} — {e.portal_groups?.name} · {e.portal_groups?.course}
+                  {isActiveEnrollment(e) ? "" : " (خرج من الجروب)"}
                 </option>
               ))}
             </select>
-            <input className={inputCls} type="month" value={payForm.month}
-              onChange={(e) => {
-                const existing = payForm.enrollment_id ? paymentOf(payForm.enrollment_id, e.target.value) : undefined;
-                setPayForm({
-                  ...payForm, month: e.target.value,
-                  amount_due: String(existing?.amount_due ?? payForm.amount_due),
-                  amount_paid: String(existing?.amount_paid ?? ""),
-                  status: existing?.status ?? "unpaid",
-                  note: existing?.note ?? "",
-                });
-              }} />
+            <select className={inputCls} value={payForm.payment_type}
+              onChange={(e) => setPayForm({ ...payForm, payment_type: e.target.value as "monthly" | "session" })}>
+              <option value="monthly">🗓️ دفع شهري</option>
+              <option value="session">🎟️ دفع بالسيشن</option>
+            </select>
+            {payForm.payment_type === "monthly" ? (
+              <input className={inputCls} type="month" value={payForm.month}
+                onChange={(e) => setPayForm({ ...payForm, month: e.target.value })} />
+            ) : (
+              <>
+                <input className={inputCls} type="date" value={payForm.session_date}
+                  onChange={(e) => setPayForm({
+                    ...payForm, session_date: e.target.value,
+                    month: e.target.value ? e.target.value.slice(0, 7) : payForm.month,
+                  })} />
+                <input className={inputCls} type="number" min="1" placeholder="عدد السيشنز"
+                  value={payForm.sessions_count}
+                  onChange={(e) => setPayForm({ ...payForm, sessions_count: e.target.value })} />
+              </>
+            )}
             <select className={inputCls} value={payForm.status}
               onChange={(e) => setPayForm({ ...payForm, status: e.target.value as Payment["status"] })}>
               <option value="full">دفع كامل</option>
@@ -1432,15 +1542,19 @@ export default function PortalManager(
                   const enr = enrollments.find((e) => e.id === payForm.enrollment_id);
                   if (!enr) throw new Error("no-enrollment");
                   await savePayment({
+                    id: payForm.id || undefined,
                     enrollment_id: enr.id, student_id: enr.student_id, month: payForm.month,
                     amount_due: Number(payForm.amount_due) || 0,
                     amount_paid: Number(payForm.amount_paid) || 0,
                     status: payForm.status, note: payForm.note,
+                    payment_type: payForm.payment_type,
+                    session_date: payForm.payment_type === "session" ? (payForm.session_date || null) : null,
+                    sessions_count: payForm.payment_type === "session" ? (Number(payForm.sessions_count) || 0) : 0,
                   });
                 }, "اتحفظ دفع الشهر ✅");
                 if (ok) setModal(null);
               })()}>
-              💾 احفظ دفع الشهر
+              💾 احفظ الدفعة
             </button>
             <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
           </div>
@@ -1559,7 +1673,11 @@ export default function PortalManager(
                     return (
                       <li key={pay.id} className="flex flex-wrap items-center py-2.5 font-medium text-navy-800">
                         <span dir="ltr" className="font-bold">{pay.month}</span>
-                        <span className="ms-2">{enr?.portal_groups?.name || "جروب"}</span>
+                        <span className="ms-2">
+                          {paymentTypeLabel(pay)} — {enr?.portal_groups?.name || "جروب"}
+                          {enr?.portal_groups?.course ? ` · ${enr.portal_groups.course}` : ""}
+                          {pay.payment_type === "session" && pay.sessions_count ? ` · ${pay.sessions_count} سيشن` : ""}
+                        </span>
                         {payChip(pay.status, pay.amount_paid, pay.amount_due)}
                       </li>
                     );
