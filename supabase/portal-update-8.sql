@@ -46,7 +46,7 @@ where invoice_course is null or invoice_course = '';
 -- اللي مالوش رقم بس بياخد رقم، بيكمل بعد أكبر رقم في كورسه،
 -- فإعادة تشغيل الملف ما بتغيرش أرقام اتسجلت قبل كده.
 with ranked as (
-  select id,
+  select id, invoice_course,
          row_number() over (
            partition by invoice_course order by created_at asc, id asc
          ) as rn
@@ -61,7 +61,7 @@ base as (
 update public.payments p
 set invoice_no = base.max_no + ranked.rn
 from ranked
-join base on base.invoice_course = p.invoice_course
+join base on base.invoice_course = ranked.invoice_course
 where p.id = ranked.id;
 
 -- العدّادات تكمل بعد أكبر رقم متسجل فعلًا في كل كورس
