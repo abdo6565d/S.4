@@ -15,7 +15,7 @@ import {
   portalSignIn, portalSignOut, hasPortalSession, fetchMyProfile,
   fetchMyEnrollments, fetchMyAttendance, fetchMyPayments, sendPortalMessage,
   fetchMyMessages, fetchProfilesByIds, markMyMessagesRead, isTeacherProfile,
-  currentMonth, formatTime, groupSchedule,
+  currentMonth, formatTime, groupSchedule, isActiveEnrollment,
   type Profile, type Enrollment, type AttendanceRow, type Payment, type PortalMessage,
 } from "@/lib/supabase/portal";
 import TeacherPortal from "@/components/portal/TeacherPortal";
@@ -178,7 +178,7 @@ export default function PortalPage() {
 
   async function send() {
     if (!profile || !message.trim()) return;
-    const target = enrollments.find((e) => e.group_id === recipientGroup);
+    const target = enrollments.filter(isActiveEnrollment).find((e) => e.group_id === recipientGroup);
     const teacherId = target?.portal_groups?.teacher_id ?? null;
     try {
       await sendPortalMessage(profile.id, message.trim(), teacherId, target?.group_id ?? null);
@@ -235,6 +235,8 @@ export default function PortalPage() {
   }
 
   const presentCount = attendance.filter((a) => a.present).length;
+  const activeEnrollments = enrollments.filter(isActiveEnrollment);
+  const endedEnrollments = enrollments.filter((e) => !isActiveEnrollment(e));
   // العدّاد من الداتابيز (student_read) أول ما تحديث 4 يتشغل، وقبلها
   // من آخر مرة شاف فيها الرسائل على الجهاز ده (localStorage).
   const dbUnreadKnown = messages.some((m) => m.sender_role === "teacher" && "student_read" in m);
@@ -301,11 +303,11 @@ export default function PortalPage() {
       ) : (
         <>
           <h2 className="mt-8 text-2xl font-extrabold text-navy-900">📚 كورساتي</h2>
-          {enrollments.length === 0 && (
-            <p className="mt-3 font-medium text-navy-700/85">لسه ما فيش كورسات مسجلة على حسابك. كلم الإدارة لو ده غلط.</p>
+          {activeEnrollments.length === 0 && (
+            <p className="mt-3 font-medium text-navy-700/85">لسه ما فيش كورسات شغالة على حسابك. كلم الإدارة لو ده غلط.</p>
           )}
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {enrollments.map((e) => {
+            {activeEnrollments.map((e) => {
               const g = e.portal_groups;
               const schedule = groupSchedule(g);
               const monthPay = payments.find(
@@ -352,6 +354,27 @@ export default function PortalPage() {
             })}
           </div>
 
+          {endedEnrollments.length > 0 && (
+            <>
+              <h2 className="mt-10 text-2xl font-extrabold text-navy-900">🏁 كورسات خلصتها</h2>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                {endedEnrollments.map((e) => (
+                  <div key={e.id} className={`${cardCls} opacity-90`}>
+                    <p className="text-xl font-extrabold text-navy-900">{e.portal_groups?.course || "كورس"}</p>
+                    <p className="mt-1 font-bold text-brand-600">{e.portal_groups?.level}</p>
+                    <p className="mt-3 font-medium text-navy-800">
+                      جروب {e.portal_groups?.name}
+                      {e.ended_month ? <> · خلص في شهر <span dir="ltr" className="font-bold">{e.ended_month}</span></> : null}
+                    </p>
+                    <span className="mt-3 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                      مكتمل ✅
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
           {profile.show_attendance && (
             <>
               <h2 className="mt-10 text-2xl font-extrabold text-navy-900">
@@ -390,7 +413,7 @@ export default function PortalPage() {
             {unreadCount > 0 && <span className="ms-2 rounded-full bg-red-500 px-3 py-1 text-sm font-extrabold text-white">{unreadCount} جديدة</span>}
           </h2>
           <div ref={messagesSectionRef} className={`${cardCls} mt-4`}>
-            {enrollments.filter((e) => e.portal_groups?.teacher_id).length === 0 ? (
+            {activeEnrollments.filter((e) => e.portal_groups?.teacher_id).length === 0 ? (
               <p className="font-medium text-navy-700/85">
                 لسه ما فيش مدرس متعين على جروبك، فالرسائل مش شغالة دلوقتي. كلم الإدارة لو محتاج حاجة ضرورية.
               </p>
@@ -399,7 +422,7 @@ export default function PortalPage() {
                 <label className="font-extrabold text-navy-900">ابعت لمدرس:</label>
                 <select value={recipientGroup} onChange={(e) => { setRecipientGroup(e.target.value); setSent(false); }}
                   className={`${inputCls} mt-2`}>
-                  {enrollments.filter((e) => e.portal_groups?.teacher_id).map((e) => (
+                  {activeEnrollments.filter((e) => e.portal_groups?.teacher_id).map((e) => (
                     <option key={e.id} value={e.group_id}>
                       {teachersById[e.portal_groups!.teacher_id!]?.name || "مدرس الجروب"}
                       {" — "}{e.portal_groups?.course} · {e.portal_groups?.name}
@@ -407,7 +430,7 @@ export default function PortalPage() {
                   ))}
                 </select>
                 {(() => {
-                  const target = enrollments.find((e) => e.group_id === recipientGroup);
+                  const target = activeEnrollments.find((e) => e.group_id === recipientGroup);
                   const teacherId = target?.portal_groups?.teacher_id;
                   const groupLabel = target?.portal_groups
                     ? `${target.portal_groups.course} · ${target.portal_groups.level} · جروب ${target.portal_groups.name}`

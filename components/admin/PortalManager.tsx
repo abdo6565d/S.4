@@ -9,13 +9,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchTeachers, fetchAdmins, fetchGroups, fetchAllEnrollments, fetchAllAttendance,
-  fetchAllPayments, fetchStudentPasswords, createStudentAccount, createTeacherAccount,
+  fetchAllPayments, fetchStudentPasswords, fetchEnrollmentEvents,
+  createStudentAccount, createTeacherAccount,
   updateStudentVisibility, updateProfile, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
+  exitEnrollment, reactivateEnrollment, isActiveEnrollment,
   savePayment, deletePayment,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
-  type Profile, type PortalGroup, type Enrollment, type AttendanceRow,
+  type Profile, type PortalGroup, type Enrollment, type EnrollmentEvent, type AttendanceRow,
   type Payment, type ScheduleSlot,
 } from "@/lib/supabase/portal";
 
@@ -39,7 +41,7 @@ const payChip = (st: string, paid?: number, due?: number) =>
 const thCls = "bg-[#fbfdff] px-3 py-2.5 text-right text-[13px] font-extrabold text-navy-700/70";
 const tdCls = "border-t border-navy-100/60 px-3 py-3 align-middle font-semibold text-navy-900";
 
-type ModalKind = "group" | "student" | "teacher" | "enroll" | "payment" | null;
+type ModalKind = "group" | "student" | "teacher" | "enroll" | "payment" | "exit" | "history" | null;
 
 function Modal({ title, hint, onClose, children }: {
   title: string; hint?: string; onClose: () => void; children: ReactNode;
@@ -78,7 +80,7 @@ function TableHead({ title, query, setQuery, placeholder, addLabel, onAdd }: {
 }
 
 export default function PortalManager(
-  { section = "operations" }: { section?: "overview" | "operations" | "teachers" },
+  { section = "operations" }: { section?: "overview" | "operations" | "teachers" | "activity" },
 ) {
   const [students, setStudents] = useState<Profile[]>([]);
   const [teachers, setTeachers] = useState<Profile[]>([]);
@@ -87,6 +89,8 @@ export default function PortalManager(
   const [teachersMissing, setTeachersMissing] = useState(false);
   const [groups, setGroups] = useState<PortalGroup[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [enrollmentEvents, setEnrollmentEvents] = useState<EnrollmentEvent[]>([]);
+  const [eventsMissing, setEventsMissing] = useState(false);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [error, setError] = useState("");
@@ -101,6 +105,8 @@ export default function PortalManager(
   const [groupQ, setGroupQ] = useState("");
   const [studentQ, setStudentQ] = useState("");
   const [teacherQ, setTeacherQ] = useState("");
+  const [activityQ, setActivityQ] = useState("");
+  const [activityMonth, setActivityMonth] = useState("");
 
   const [studentForm, setStudentForm] = useState({
     name: "", email: "", password: "", parent_name: "", parent_phone: "",
@@ -117,6 +123,9 @@ export default function PortalManager(
   const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
   const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
   const [payForm, setPayForm] = useState({ enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "" });
+  const [exitTarget, setExitTarget] = useState<Enrollment | null>(null);
+  const [exitForm, setExitForm] = useState({ month: currentMonth(), reason: "خلصت المستوى ورفضت المستوى اللي بعده", other: "" });
+  const [historyStudent, setHistoryStudent] = useState<Profile | null>(null);
   const [teacherForm, setTeacherForm] = useState({
     name: "", email: "", password: "", phone: "",
     is_teacher: true, make_admin: false,
@@ -125,9 +134,9 @@ export default function PortalManager(
   const [editingTeacher, setEditingTeacher] = useState<Profile | null>(null);
 
   const load = useCallback(async () => {
-    const [s, t, adm, g, e, a, p, pw] = await Promise.allSettled([
+    const [s, t, adm, g, e, a, p, pw, ev] = await Promise.allSettled([
       fetchStudents(), fetchTeachers(), fetchAdmins(), fetchGroups(), fetchAllEnrollments(),
-      fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(),
+      fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(), fetchEnrollmentEvents(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (t.status === "fulfilled") { setTeachers(t.value); setTeachersMissing(false); }
@@ -135,6 +144,8 @@ export default function PortalManager(
     if (adm.status === "fulfilled") setAdmins(adm.value);
     if (g.status === "fulfilled") setGroups(g.value);
     if (e.status === "fulfilled") setEnrollments(e.value);
+    if (ev.status === "fulfilled") { setEnrollmentEvents(ev.value); setEventsMissing(false); }
+    else setEventsMissing(true);
     if (a.status === "fulfilled") setAttendance(a.value);
     if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
     else setPaymentsMissing(true);
@@ -169,7 +180,9 @@ export default function PortalManager(
       setNotice("");
       const raw = e instanceof Error ? e.message
         : (e as { message?: string })?.message ?? "";
-      setError(/is_teacher/i.test(raw)
+      setError(/ended_month|end_reason|enrollment_events|status.*enrollments|column.*status/i.test(raw)
+        ? "إخراج الطالب من الجروب محتاج ملف supabase/portal-update-6.sql يتشغل مرة واحدة في SQL Editor، وبعدين جرب تاني."
+        : /is_teacher/i.test(raw)
         ? "صفة المدرس المزدوجة لسه ناقصة في Supabase. شغل ملف supabase/portal-update-5.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
         : /teacher_id|sender_role|check constraint/i.test(raw)
         ? "جزء المدرسين لسه ناقص في Supabase. شغل ملف supabase/portal-update-3.sql وبعده supabase/portal-update-5.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
@@ -215,7 +228,9 @@ export default function PortalManager(
   const monthLabel = new Date(`${month}-01T00:00:00`).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
   const paymentOf = useCallback((enrollmentId: string, m: string) =>
     payments.find((p) => p.enrollment_id === enrollmentId && p.month === m), [payments]);
-  const missingThisMonth = enrollments.filter((e) => !paymentOf(e.id, month));
+  const activeEnrollments = enrollments.filter(isActiveEnrollment);
+  const endedEnrollments = enrollments.filter((e) => !isActiveEnrollment(e));
+  const missingThisMonth = activeEnrollments.filter((e) => !paymentOf(e.id, month));
   const courseLevels = COURSES.find((c) => c.title === groupForm.course)?.levels ?? [];
 
   function resetGroupForm() {
@@ -305,6 +320,12 @@ export default function PortalManager(
           مرة واحدة في SQL Editor وحدّث دالة create-student من ملفها. باقي الأقسام شغالة عادي.
         </p>
       )}
+      {eventsMissing && (section === "operations" || section === "activity") && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+          ⚠️ سجل إخراج الطلاب من الجروبات لسه مش جاهز في Supabase. شغل ملف
+          supabase/portal-update-6.sql مرة واحدة في SQL Editor. باقي الأقسام شغالة عادي.
+        </p>
+      )}
       {missingThisMonth.length > 0 && section === "operations" && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
@@ -316,7 +337,7 @@ export default function PortalManager(
       {section === "overview" && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {statCard("🎓", "الطلاب", String(students.length), `${enrollments.length} اشتراك في الجروبات`)}
+            {statCard("🎓", "الطلاب", String(students.length), `${activeEnrollments.length} اشتراك شغال في الجروبات`)}
             {statCard("👥", "الجروبات", String(groups.length),
               `${groups.filter((g) => g.teacher_id).length} جروب له مدرس مسؤول`)}
             {statCard("👨‍🏫", "المدرسين", String(teachers.length),
@@ -361,7 +382,7 @@ export default function PortalManager(
                 {COURSES.map((c) => {
                   const courseGroups = groups.filter((g) => g.course === c.title);
                   const courseStudents = new Set(
-                    enrollments.filter((e) => courseGroups.some((g) => g.id === e.group_id))
+                    activeEnrollments.filter((e) => courseGroups.some((g) => g.id === e.group_id))
                       .map((e) => e.student_id),
                   ).size;
                   return (
@@ -399,6 +420,131 @@ export default function PortalManager(
           </div>
         </>
       )}
+
+      
+      {section === "activity" && (() => {
+        const months = [...new Set([
+          ...enrollmentEvents.map((e) => e.event_month),
+          ...payments.map((x) => x.month),
+          ...attendance.map((a) => a.session_date.slice(0, 7)),
+          ...enrollments.map((e) => e.created_at.slice(0, 7)),
+          ...endedEnrollments.map((e) => e.ended_month ?? ""),
+        ].filter(Boolean))].sort().reverse();
+        const shown = students.filter((st) => match(activityQ, st.name, st.email, st.parent_name, st.parent_phone));
+        const monthName = (m: string) =>
+          new Date(`${m}-01T00:00:00`).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+        return (
+          <section className={cardCls}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-extrabold text-navy-900">📜 نشاط الطلاب</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <input className={`${inputCls} !w-56 !rounded-full`} placeholder="🔍 ابحث باسم الطالب…"
+                  value={activityQ} onChange={(e) => setActivityQ(e.target.value)} />
+                <select className={`${inputCls} !w-auto !rounded-full`} value={activityMonth}
+                  onChange={(e) => setActivityMonth(e.target.value)}>
+                  <option value="">كل الشهور</option>
+                  {months.map((m) => <option key={m} value={m}>{monthName(m)} ({m})</option>)}
+                </select>
+              </div>
+            </div>
+            <p className="mt-1 font-medium text-navy-700/85">
+              سجل كامل لكل طالب شهر بشهر: دخل جروب إمتى وخرج منه إمتى وليه،
+              دفع كل شهر، والحضور والغياب لكل جروب. جدول الطلاب نفسه بسيط
+              وبيبين الجروبات الحالية بس، والسجلات كلها هنا.
+            </p>
+            {shown.length === 0 && (
+              <p className="mt-4 font-medium text-navy-700/80">ما فيش طلاب مطابقين للبحث.</p>
+            )}
+            <div className="mt-5 space-y-5">
+              {shown.map((st) => {
+                const mineActive = activeEnrollments.filter((e) => e.student_id === st.id);
+                const myEvents = enrollmentEvents.filter((e) => e.student_id === st.id);
+                const myPayments = payments.filter((x) => x.student_id === st.id);
+                const myAttendance = attendance.filter((a) => a.student_id === st.id);
+                const myMonths = [...new Set([
+                  ...myEvents.map((e) => e.event_month),
+                  ...myPayments.map((x) => x.month),
+                  ...myAttendance.map((a) => a.session_date.slice(0, 7)),
+                ])].filter((m) => !activityMonth || m === activityMonth).sort().reverse();
+                return (
+                  <article key={st.id} className="rounded-[1.4rem] bg-[#fbfdff] p-5 ring-1 ring-navy-100/70">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-lg font-extrabold text-navy-900">🎓 {st.name}</h3>
+                      <span dir="ltr" className="text-sm font-medium text-navy-700/70">{st.email}</span>
+                    </div>
+                    <p className="mt-2 flex flex-wrap items-center gap-1.5 font-bold text-navy-800">
+                      الاشتراكات الشغالة دلوقتي:
+                      {mineActive.length === 0
+                        ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>ما فيش اشتراك شغال</span>
+                        : mineActive.map((e) => (
+                            <span key={e.id} className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
+                              👥 {e.portal_groups?.course} — {e.portal_groups?.name} · {e.portal_groups?.level}
+                            </span>
+                          ))}
+                    </p>
+                    {myMonths.length === 0
+                      ? <p className="mt-3 font-medium text-navy-700/80">ما فيش نشاط مسجل{activityMonth ? " في الشهر ده" : ""}.</p>
+                      : myMonths.map((m) => {
+                          const evs = myEvents.filter((e) => e.event_month === m)
+                            .slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+                          const pays = myPayments.filter((x) => x.month === m);
+                          const atts = myAttendance.filter((a) => a.session_date.startsWith(m));
+                          const attByGroup = [...new Set(atts.map((a) => a.enrollment_id))].map((eid) => {
+                            const rows = atts.filter((a) => a.enrollment_id === eid);
+                            const enr = enrollments.find((e) => e.id === eid);
+                            return {
+                              eid, rows,
+                              label: enr?.portal_groups
+                                ? `${enr.portal_groups.course} — ${enr.portal_groups.name}`
+                                : "جروب",
+                              present: rows.filter((a) => a.present).length,
+                            };
+                          });
+                          return (
+                            <div key={m} className="mt-4 rounded-2xl bg-white p-4 ring-1 ring-navy-100/60">
+                              <p className="font-extrabold text-navy-900">
+                                🗓️ {monthName(m)} <span dir="ltr" className="text-sm font-bold text-navy-700/60">({m})</span>
+                              </p>
+                              {evs.map((ev) => (
+                                <p key={ev.id} className="mt-2 font-medium text-navy-800">
+                                  <b className="text-navy-900">
+                                    {ev.event_type === "joined" ? "➕ دخل جروب"
+                                      : ev.event_type === "exited" ? "🚪 خرج من جروب" : "↩️ رجع لجروب"}
+                                  </b>
+                                  {" — "}{ev.course} · {ev.group_name} · {ev.level}
+                                  {ev.reason ? ` · السبب: ${ev.reason}` : ""}
+                                </p>
+                              ))}
+                              {pays.map((pay) => {
+                                const enr = enrollments.find((e) => e.id === pay.enrollment_id);
+                                return (
+                                  <p key={pay.id} className="mt-2 flex flex-wrap items-center font-medium text-navy-800">
+                                    💰 دفع {enr?.portal_groups?.name || "الجروب"}:
+                                    {payChip(pay.status, pay.amount_paid, pay.amount_due)}
+                                    <span className="ms-2 text-sm text-navy-700/75">
+                                      مدفوع {Number(pay.amount_paid).toLocaleString("ar-EG")} من {Number(pay.amount_due).toLocaleString("ar-EG")} ج.م
+                                      {pay.note ? ` · ${pay.note}` : ""}
+                                    </span>
+                                  </p>
+                                );
+                              })}
+                              {attByGroup.map((g) => (
+                                <p key={g.eid} className="mt-2 font-medium text-navy-800">
+                                  ✅ حضور {g.label}: <b className="text-emerald-700">{g.present} حاضر</b>
+                                  {" · "}<b className="text-red-600">{g.rows.length - g.present} غايب</b>
+                                  <span className="text-sm text-navy-700/75"> من {g.rows.length} جلسة</span>
+                                </p>
+                              ))}
+                            </div>
+                          );
+                        })}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {section === "teachers" && (
         <section className={cardCls}>
@@ -452,7 +598,7 @@ export default function PortalManager(
               <tbody>
                 {teachers.filter((t) => match(teacherQ, t.name, t.email, t.parent_phone)).map((t) => {
                   const myGroups = groups.filter((g) => g.teacher_id === t.id);
-                  const myStudents = new Set(enrollments
+                  const myStudents = new Set(activeEnrollments
                     .filter((e) => myGroups.some((g) => g.id === e.group_id))
                     .map((e) => e.student_id)).size;
                   return (
@@ -482,7 +628,7 @@ export default function PortalManager(
                                 <span key={g.id} className={groupItemCls}>
                                   👥 {g.course} — {g.name}
                                   <span className="ms-auto text-xs font-bold text-brand-700/70">
-                                    {enrollments.filter((e) => e.group_id === g.id).length} طالب
+                                    {activeEnrollments.filter((e) => e.group_id === g.id).length} طالب
                                   </span>
                                 </span>
                               ))}
@@ -547,7 +693,7 @@ export default function PortalManager(
             </tr></thead>
             <tbody>
               {groups.filter((g) => match(groupQ, g.name, g.course, g.level, teacherName(g.teacher_id))).map((g) => {
-                const count = enrollments.filter((e) => e.group_id === g.id).length;
+                const count = activeEnrollments.filter((e) => e.group_id === g.id).length;
                 return (
                   <tr key={g.id}>
                     <td className={`${tdCls} font-extrabold`}>{g.name}</td>
@@ -646,7 +792,8 @@ export default function PortalManager(
             </tr></thead>
             <tbody>
               {students.filter((s) => match(studentQ, s.name, s.email, s.parent_phone, s.parent_name)).map((s) => {
-                const mine = enrollments.filter((e) => e.student_id === s.id);
+                const mine = activeEnrollments.filter((e) => e.student_id === s.id);
+                const mineEnded = endedEnrollments.filter((e) => e.student_id === s.id);
                 const monthly = mine.reduce((sum, e) =>
                   sum + Number(paymentOf(e.id, month)?.amount_due ?? e.amount_total ?? 0), 0);
                 return (
@@ -664,17 +811,35 @@ export default function PortalManager(
                         : (
                           <span className={groupListCls}>
                             {mine.map((e) => (
-                              <span key={e.id} className={groupItemCls}>
-                                👥 {e.portal_groups?.course} — {e.portal_groups?.name}
+                              <span key={e.id} className="flex flex-col items-stretch gap-1">
+                                <span className={groupItemCls}>
+                                  👥 {e.portal_groups?.course} — {e.portal_groups?.name}
+                                </span>
+                                <button type="button" className={`${smallCls} text-red-600`}
+                                  onClick={() => {
+                                    setExitTarget(e);
+                                    setExitForm({ month: currentMonth(), reason: "خلصت المستوى ورفضت المستوى اللي بعده", other: "" });
+                                    setModal("exit");
+                                  }}>🚪 إخراج من الجروب</button>
                               </span>
                             ))}
                           </span>
                         )}
-                      <button type="button" className={`${smallCls} mt-2`}
-                        onClick={() => {
-                          setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
-                          setModal("enroll");
-                        }}>➕ ضيفه لجروب / كورس تاني</button>
+                      {mineEnded.length > 0 && (
+                        <span className="mt-2 block text-sm font-bold text-navy-700/75">
+                          خرج من {mineEnded.length} جروب قبل كده — التفاصيل في سجل الطالب
+                        </span>
+                      )}
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        <button type="button" className={smallCls}
+                          onClick={() => {
+                            setEnrollForm({ ...enrollForm, student_id: s.id, group_id: "" });
+                            setModal("enroll");
+                          }}>➕ ضيفه لجروب / كورس تاني</button>
+                        <button type="button" className={smallCls}
+                          onClick={() => { setHistoryStudent(s); setModal("history"); }}>
+                          📜 سجل الطالب</button>
+                      </span>
                     </td>
                     <td className={tdCls}>
                       {s.parent_name && <span className="block font-medium">{s.parent_name}</span>}
@@ -760,7 +925,7 @@ export default function PortalManager(
               <th className={thCls}>إجراءات</th>
             </tr></thead>
             <tbody>
-              {enrollments.map((e) => {
+              {activeEnrollments.map((e) => {
                 const cur = paymentOf(e.id, month);
                 const history = payments.filter((p) => p.enrollment_id === e.id);
                 return (
@@ -795,13 +960,60 @@ export default function PortalManager(
                   </tr>
                 );
               })}
-              {enrollments.length === 0 && (
-                <tr><td className={tdCls} colSpan={5}>لسه ما فيش اشتراكات.</td></tr>
+              {activeEnrollments.length === 0 && (
+                <tr><td className={tdCls} colSpan={5}>لسه ما فيش اشتراكات شغالة.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
+
+      {/* ---------- سجل اللي خرجوا من الجروبات ---------- */}
+      {endedEnrollments.length > 0 && (
+        <section className={cardCls}>
+          <h2 className="text-xl font-extrabold text-navy-900">📜 خرجوا من الجروبات ({endedEnrollments.length})</h2>
+          <p className="mt-1 font-medium text-navy-700/85">
+            اشتراكات منتهية محفوظة في السجل بالحضور والدفع بتوعها، ومش بتظهر في
+            الجروبات النشطة ولا تنبيهات الدفع. الرجوع لنفس الجروب بيتنشط من هنا
+            أو من «ضيفه لجروب» عند الطالب.
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-[15px]">
+              <thead><tr>
+                <th className={thCls}>الطالب</th><th className={thCls}>الجروب · الكورس · الليفل</th>
+                <th className={thCls}>خرج في شهر</th><th className={thCls}>سبب الخروج</th>
+                <th className={thCls}>إجراءات</th>
+              </tr></thead>
+              <tbody>
+                {endedEnrollments.map((e) => (
+                  <tr key={e.id}>
+                    <td className={`${tdCls} font-extrabold`}>{e.profiles?.name || studentName(e.student_id)}</td>
+                    <td className={tdCls}>
+                      {e.portal_groups?.name} · {e.portal_groups?.course}
+                      <span className="block text-sm font-medium text-navy-700/70">{e.portal_groups?.level}</span>
+                    </td>
+                    <td className={tdCls}><span dir="ltr">{e.ended_month || "—"}</span></td>
+                    <td className={tdCls}>{e.end_reason || "—"}</td>
+                    <td className={`${tdCls} whitespace-nowrap`}>
+                      <button type="button" className={smallCls}
+                        onClick={() => {
+                          const stu = students.find((x) => x.id === e.student_id);
+                          if (stu) { setHistoryStudent(stu); setModal("history"); }
+                        }}>📜 سجل الطالب</button>{" "}
+                      <button type="button" className={smallCls}
+                        onClick={() => void act(() => reactivateEnrollment(e.id, {
+                          payment_status: e.payment_status, amount_paid: e.amount_paid,
+                          amount_total: e.amount_total, show_payment: e.show_payment,
+                        }), "رجع الطالب للجروب والاشتراك اتنشط ✅")}>
+                        ↩️ رجّعه للجروب</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       </>)}
 
@@ -1117,8 +1329,25 @@ export default function PortalManager(
               disabled={!enrollForm.student_id || !enrollForm.group_id}
               onClick={() => void (async () => {
                 const ok = await act(async () => {
-                  if (enrollments.some((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id)) {
+                  const existing = enrollments.find((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id);
+                  if (existing && isActiveEnrollment(existing)) {
                     throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. عدّل دفع الشهر من زرار تسجيل / تعديل دفع شهر.");
+                  }
+                  if (existing) {
+                    // كان خرج من الجروب قبل كده: نفس الاشتراك بيتنشط والسجل بيكمل.
+                    await reactivateEnrollment(existing.id, {
+                      payment_status: enrollForm.payment_status,
+                      amount_paid: Number(enrollForm.amount_paid) || 0,
+                      amount_total: Number(enrollForm.amount_total) || 0,
+                      show_payment: enrollForm.show_payment,
+                    });
+                    await savePayment({
+                      enrollment_id: existing.id, student_id: enrollForm.student_id, month,
+                      amount_due: Number(enrollForm.amount_total) || 0,
+                      amount_paid: Number(enrollForm.amount_paid) || 0,
+                      status: enrollForm.payment_status,
+                    });
+                    return;
                   }
                   const enrollmentId = await createEnrollment({
                     student_id: enrollForm.student_id, group_id: enrollForm.group_id,
@@ -1164,7 +1393,7 @@ export default function PortalManager(
                 });
               }}>
               <option value="">اختار الطالب والجروب</option>
-              {enrollments.map((e) => (
+              {activeEnrollments.map((e) => (
                 <option key={e.id} value={e.id}>
                   {(e.profiles?.name || studentName(e.student_id))} — {e.portal_groups?.name}
                 </option>
@@ -1217,6 +1446,135 @@ export default function PortalManager(
           </div>
         </Modal>
       )}
+      {/* ---------- مودال إخراج طالب من جروب ---------- */}
+      {modal === "exit" && exitTarget && (
+        <Modal title="🚪 إخراج الطالب من الجروب"
+          hint={`هتخرج ${exitTarget.profiles?.name || studentName(exitTarget.student_id)} من جروب ${exitTarget.portal_groups?.name} (${exitTarget.portal_groups?.course} · ${exitTarget.portal_groups?.level}). الاشتراك مش هيتمسح: هيتسجل في السجل إنه خرج في الشهر ده بالسبب، والحضور والدفع بيفضلوا محفوظين، والجروب مش هيظهر له في البورتال ولا في تنبيهات الدفع.`}
+          onClose={() => setModal(null)}>
+          <div className="grid gap-3">
+            <label className="font-bold text-navy-800">شهر الخروج
+              <input className={`${inputCls} mt-1`} type="month" value={exitForm.month}
+                onChange={(e) => setExitForm({ ...exitForm, month: e.target.value })} />
+            </label>
+            <label className="font-bold text-navy-800">سبب الخروج
+              <select className={`${inputCls} mt-1`} value={exitForm.reason}
+                onChange={(e) => setExitForm({ ...exitForm, reason: e.target.value })}>
+                <option value="خلصت المستوى ورفضت المستوى اللي بعده">خلصت المستوى ورفضت المستوى اللي بعده</option>
+                <option value="خلصت المستوى">خلصت المستوى</option>
+                <option value="رفضت المستوى اللي بعده">رفضت المستوى اللي بعده</option>
+                <option value="أخرى">أخرى</option>
+              </select>
+            </label>
+            {exitForm.reason === "أخرى" && (
+              <input className={inputCls} placeholder="اكتب السبب" value={exitForm.other}
+                onChange={(e) => setExitForm({ ...exitForm, other: e.target.value })} />
+            )}
+          </div>
+          {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
+          <div className="mt-5 flex gap-2">
+            <button type="button" className="flex-1 rounded-full bg-red-600 px-6 py-2.5 font-extrabold text-white transition hover:bg-red-700 disabled:opacity-50"
+              disabled={!exitForm.month}
+              onClick={() => void (async () => {
+                const reason = exitForm.reason === "أخرى"
+                  ? (exitForm.other.trim() || "أخرى") : exitForm.reason;
+                const ok = await act(
+                  () => exitEnrollment(exitTarget.id, exitForm.month, reason),
+                  `خرج الطالب من الجروب واتسجل في السجل بشهر ${exitForm.month} ✅`);
+                if (ok) { setExitTarget(null); setModal(null); }
+              })()}>
+              🚪 تأكيد الإخراج من الجروب
+            </button>
+            <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
+          </div>
+        </Modal>
+      )}
+
+      {/* ---------- مودال سجل الطالب ---------- */}
+      {modal === "history" && historyStudent && (() => {
+        const mineAll = enrollments.filter((e) => e.student_id === historyStudent.id);
+        const events = enrollmentEvents
+          .filter((ev) => ev.student_id === historyStudent.id)
+          .slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+        const myPayments = payments.filter((x) => x.student_id === historyStudent.id)
+          .slice().sort((a, b) => a.month.localeCompare(b.month));
+        const myAttendance = attendance.filter((a) => a.student_id === historyStudent.id);
+        const present = myAttendance.filter((a) => a.present).length;
+        const eventLabel = (t: EnrollmentEvent["event_type"]) =>
+          t === "joined" ? "➕ دخل الجروب" : t === "exited" ? "🚪 خرج من الجروب" : "↩️ رجع للجروب";
+        return (
+          <Modal title={`📜 سجل ${historyStudent.name}`}
+            hint="كل الجروبات اللي دخلها وخرج منها، بالكورس والليفل والشهر، والدفع والحضور محفوظين حتى بعد الخروج."
+            onClose={() => setModal(null)}>
+            <p className="font-extrabold text-navy-900">👥 الجروبات</p>
+            {mineAll.length === 0
+              ? <p className="mt-1 font-medium text-navy-700/80">لسه ما اشتركش في أي جروب.</p>
+              : (
+                <ul className="mt-2 space-y-2">
+                  {mineAll.map((e) => (
+                    <li key={e.id} className="rounded-2xl bg-[#fbfdff] px-4 py-3 ring-1 ring-navy-100/70">
+                      <span className="font-extrabold text-navy-900">
+                        {e.portal_groups?.course} — {e.portal_groups?.name}
+                      </span>
+                      <span className="block text-sm font-medium text-navy-700/75">{e.portal_groups?.level}</span>
+                      {isActiveEnrollment(e)
+                        ? <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>مشترك حاليًا ✅</span>
+                        : (
+                          <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>
+                            خرج في <span dir="ltr">{e.ended_month || "—"}</span>
+                            {e.end_reason ? ` · ${e.end_reason}` : ""}
+                          </span>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            <p className="mt-5 font-extrabold text-navy-900">🗂️ سجل الدخول والخروج</p>
+            {events.length === 0
+              ? <p className="mt-1 font-medium text-navy-700/80">
+                  {eventsMissing
+                    ? "السجل لسه مش جاهز — شغل supabase/portal-update-6.sql في SQL Editor."
+                    : "لسه ما فيش أحداث مسجلة."}
+                </p>
+              : (
+                <ul className="mt-2 divide-y divide-navy-100/70">
+                  {events.map((ev) => (
+                    <li key={ev.id} className="py-2.5 font-medium text-navy-800">
+                      <b className="text-navy-900">{eventLabel(ev.event_type)}</b>
+                      {" — "}{ev.course} · {ev.group_name}
+                      <span className="block text-sm text-navy-700/75">
+                        {ev.level} · شهر <span dir="ltr">{ev.event_month}</span>
+                        {ev.reason ? ` · ${ev.reason}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            <p className="mt-5 font-extrabold text-navy-900">💰 سجل الدفع</p>
+            {myPayments.length === 0
+              ? <p className="mt-1 font-medium text-navy-700/80">لسه ما فيش دفعات مسجلة.</p>
+              : (
+                <ul className="mt-2 divide-y divide-navy-100/70">
+                  {myPayments.map((pay) => {
+                    const enr = enrollments.find((e) => e.id === pay.enrollment_id);
+                    return (
+                      <li key={pay.id} className="flex flex-wrap items-center py-2.5 font-medium text-navy-800">
+                        <span dir="ltr" className="font-bold">{pay.month}</span>
+                        <span className="ms-2">{enr?.portal_groups?.name || "جروب"}</span>
+                        {payChip(pay.status, pay.amount_paid, pay.amount_due)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            <p className="mt-5 font-extrabold text-navy-900">
+              ✅ الحضور: {present} حضور من {myAttendance.length} جلسة
+            </p>
+            <div className="mt-5 flex">
+              <button type="button" className={`${btnCls} flex-1`} onClick={() => setModal(null)}>تمام</button>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

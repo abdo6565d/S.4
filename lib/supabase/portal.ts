@@ -89,10 +89,25 @@ export interface Enrollment {
   id: string; student_id: string; group_id: string;
   payment_status: "full" | "partial";
   amount_paid: number; amount_total: number; show_payment: boolean;
+  /** تحديث 6: اشتراك شغال ولا منتهي (خرج من الجروب). غايب قبل تشغيل الـSQL = شغال. */
+  status?: "active" | "ended";
+  ended_at?: string | null;
+  ended_month?: string | null; // YYYY-MM
+  end_reason?: string;
   created_at: string;
   portal_groups?: PortalGroup | null;
   profiles?: { name: string; email: string } | null;
 }
+/** حدث في سجل الطالب: دخل جروب / خرج منه / رجع له (تحديث 6). */
+export interface EnrollmentEvent {
+  id: string; enrollment_id: string | null; student_id: string;
+  group_id: string | null; group_name: string; course: string; level: string;
+  event_type: "joined" | "exited" | "rejoined";
+  event_month: string; reason: string; created_at: string;
+}
+/** الاشتراك شغال؟ اللي خرج من الجروب (ended) ما يظهرش في القوائم النشطة. */
+export const isActiveEnrollment = (e?: Enrollment | null): boolean =>
+  Boolean(e && e.status !== "ended");
 export interface AttendanceRow {
   id: string; enrollment_id: string; student_id: string;
   session_date: string; present: boolean; created_at: string;
@@ -275,6 +290,10 @@ export const fetchAllAttendance = () =>
     .order("session_date", { ascending: false }).limit(5000));
 export const fetchAllPayments = () =>
   run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
+/** سجل دخول/خروج الطلاب من الجروبات (تحديث 6 — فاضي لو الـSQL لسه ما اتشغلش). */
+export const fetchEnrollmentEvents = () =>
+  run<EnrollmentEvent[]>(sb().from("enrollment_events").select("*")
+    .order("created_at", { ascending: false }));
 export const fetchMessages = () =>
   run<PortalMessage[]>(sb().from("portal_messages")
     .select("*, profiles!portal_messages_student_id_fkey(name,email)").order("created_at", { ascending: false }));
@@ -429,6 +448,28 @@ export async function updateEnrollment(id: string, patch: Partial<Enrollment>) {
 }
 export async function deleteEnrollment(id: string) {
   const { error } = await sb().from("enrollments").delete().eq("id", id);
+  if (error) throw error;
+}
+/**
+ * إخراج طالب من جروب من غير مسح: الاشتراك بيبقى منتهي بشهر وسبب،
+ * والحضور والدفع بيفضلوا محفوظين، والسجل بيتكتب تلقائيًا في
+ * الداتابيز (trigger في portal-update-6.sql).
+ */
+export async function exitEnrollment(id: string, endedMonth: string, reason: string) {
+  const { error } = await sb().from("enrollments").update({
+    status: "ended", ended_at: new Date().toISOString(),
+    ended_month: endedMonth, end_reason: reason,
+  }).eq("id", id);
+  if (error) throw error;
+}
+/** رجوع طالب خرج قبل كده لنفس الجروب: نفس الاشتراك بيتنشط والسجل بيكمل. */
+export async function reactivateEnrollment(
+  id: string,
+  patch: { payment_status: "full" | "partial"; amount_paid: number; amount_total: number; show_payment: boolean },
+) {
+  const { error } = await sb().from("enrollments").update({
+    ...patch, status: "active", ended_at: null, ended_month: null, end_reason: "",
+  }).eq("id", id);
   if (error) throw error;
 }
 export async function markAttendance(input: {

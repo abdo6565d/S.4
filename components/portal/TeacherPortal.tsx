@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchTeacherGroups, fetchTeacherEnrollments, fetchTeacherAttendance,
   fetchTeacherMessages, markAttendanceBulk, replyAsTeacher, markMessageRead,
-  formatTime, groupSchedule,
+  formatTime, groupSchedule, isActiveEnrollment,
   type Profile, type PortalGroup, type Enrollment, type AttendanceRow, type PortalMessage,
 } from "@/lib/supabase/portal";
 import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
@@ -96,7 +96,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
   }, [toast]);
 
   const studentsOf = useCallback(
-    (groupId: string) => enrollments.filter((e) => e.group_id === groupId),
+    (groupId: string) => enrollments.filter((e) => e.group_id === groupId && isActiveEnrollment(e)),
     [enrollments],
   );
   const studentName = (id: string) =>
@@ -180,7 +180,7 @@ export default function TeacherPortal({ profile }: { profile: Profile }) {
         <div className={cardCls}>
           <p className="text-3xl">🎓</p>
           <p className="mt-2 text-3xl font-extrabold text-navy-900">
-            {new Set(enrollments.map((e) => e.student_id)).size}
+            {new Set(enrollments.filter(isActiveEnrollment).map((e) => e.student_id)).size}
           </p>
           <p className="font-extrabold text-navy-800">طالب في جروباتك</p>
         </div>
