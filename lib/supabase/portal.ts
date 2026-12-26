@@ -7,6 +7,8 @@ export interface Profile {
   role: "admin" | "student" | "teacher"; name: string;
   /** صفة مدرس إضافية (تحديث 5): الحساب يقدر يبقى أدمن/طالب ومدرس معًا. */
   is_teacher?: boolean;
+  /** سعر سيشن المدرس بالجنيه (تحديث 9) — لحساب المرتب. */
+  teacher_rate?: number;
   parent_name: string; parent_phone: string;
   show_payment: boolean; show_attendance: boolean; show_progress: boolean;
   created_at: string;
@@ -176,6 +178,18 @@ export interface AttendanceRow {
   session_date: string; present: boolean; created_at: string;
   teacher_id?: string | null;
 }
+/** نفقة أو مرتب مدرس (تحديث 9) — منظمة بالشهر، من غير رقم تسلسلي. */
+export interface Expense {
+  id: string; title: string; amount: number;
+  expense_date: string; category: string; note: string;
+  kind: "salary" | "expense";
+  teacher_id?: string | null;
+  salary_month?: string | null; // YYYY-MM
+  sessions_count?: number; rate?: number;
+  /** رقم فاتورة المرتب التسلسلي (تحديث 9): Mindivora_Salary_00001. */
+  salary_no?: number | null;
+  created_at: string;
+}
 export interface PortalMessage {
   id: string; student_id: string; body: string; is_read: boolean; created_at: string;
   teacher_id?: string | null; group_id?: string | null;
@@ -187,6 +201,8 @@ export interface PortalMessage {
 
 /** أعمدة البروفايل القابلة للقراءة — login_password محمي وبييجي للأدمن بالدالة تحت بس. */
 const PROFILE_COLS =
+  "id,user_id,email,role,is_teacher,teacher_rate,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
+const PROFILE_COLS_NO_RATE =
   "id,user_id,email,role,is_teacher,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
 const PROFILE_COLS_LEGACY =
   "id,user_id,email,role,name,parent_name,parent_phone,show_payment,show_attendance,show_progress,created_at";
@@ -221,9 +237,15 @@ async function fetchProfiles(
       apply(sb().from("profiles").select(PROFILE_COLS) as unknown as ProfileQuery));
   } catch (e) {
     const msg = (e as { message?: string })?.message ?? "";
-    if (!/is_teacher|column|schema cache/i.test(msg)) throw e;
-    return run<Profile[]>(
-      apply(sb().from("profiles").select(PROFILE_COLS_LEGACY) as unknown as ProfileQuery));
+    if (!/is_teacher|teacher_rate|column|schema cache/i.test(msg)) throw e;
+    try {
+      // تحديث 5 اتشغل وتحديث 9 لسه: نفس الأعمدة من غير سعر السيشن.
+      return await run<Profile[]>(
+        apply(sb().from("profiles").select(PROFILE_COLS_NO_RATE) as unknown as ProfileQuery));
+    } catch {
+      return run<Profile[]>(
+        apply(sb().from("profiles").select(PROFILE_COLS_LEGACY) as unknown as ProfileQuery));
+    }
   }
 }
 
@@ -353,6 +375,30 @@ export const fetchAllAttendance = () =>
     .order("session_date", { ascending: false }).limit(5000));
 export const fetchAllPayments = () =>
   run<Payment[]>(sb().from("payments").select("*").order("month", { ascending: false }));
+/** النفقات والمرتبات (تحديث 9 — بترفض لو الـSQL لسه ما اتشغلش). */
+export const fetchExpenses = () =>
+  run<Expense[]>(sb().from("expenses").select("*")
+    .order("expense_date", { ascending: false }));
+export async function saveExpense(input: {
+  id?: string; title: string; amount: number; expense_date: string;
+  category?: string; note?: string; kind?: "salary" | "expense";
+  teacher_id?: string | null; salary_month?: string | null;
+  sessions_count?: number; rate?: number;
+}) {
+  const { id, ...rest } = input;
+  const payload = {
+    category: "عام", note: "", kind: "expense" as const,
+    teacher_id: null, salary_month: null, sessions_count: 0, rate: 0, ...rest,
+  };
+  const { error } = id
+    ? await sb().from("expenses").update(payload).eq("id", id)
+    : await sb().from("expenses").insert(payload);
+  if (error) throw error;
+}
+export async function deleteExpense(id: string) {
+  const { error } = await sb().from("expenses").delete().eq("id", id);
+  if (error) throw error;
+}
 /** سجل دخول/خروج الطلاب من الجروبات (تحديث 6 — فاضي لو الـSQL لسه ما اتشغلش). */
 export const fetchEnrollmentEvents = () =>
   run<EnrollmentEvent[]>(sb().from("enrollment_events").select("*")

@@ -249,14 +249,15 @@ function canvasToPdf(canvas: HTMLCanvasElement): Promise<Blob> {
       push("%PDF-1.4\n");
       obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
       obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-      obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] " +
+      const pageH = (595.28 * canvas.height / canvas.width).toFixed(2);
+      obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 ${pageH}] ` +
              "/Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>");
       offsets[4] = len;
       push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} ` +
            `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`);
       push(img);
       push("\nendstream\nendobj\n");
-      const content = "q 595.28 0 0 841.89 0 0 cm /Im1 Do Q";
+      const content = `q 595.28 0 0 ${pageH} 0 0 cm /Im1 Do Q`;
       obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
       const xref = len;
       push("xref\n0 6\n0000000000 65535 f \n");
@@ -278,6 +279,150 @@ export async function downloadInvoicePng(d: InvoiceData): Promise<void> {
     canvas.toBlob((blob) => {
       if (!blob) return reject(new Error("invoice-render-failed"));
       download(blob, `${fileBase(d)}.png`);
+      resolve();
+    }, "image/png");
+  });
+}
+
+/* ---------- فاتورة مرتب مدرس: Mindivora_Salary_00001 ---------- */
+export interface SalaryInvoiceData {
+  salaryNo?: number | null;
+  createdAt: string;
+  teacherName: string;
+  teacherEmail: string;
+  month: string; // YYYY-MM
+  sessions: { date: string; group: string; course: string }[];
+  rate: number;
+  total: number;
+}
+export const salaryInvoiceId = (no?: number | null): string =>
+  no == null ? "Mindivora_Salary_-----" : `Mindivora_Salary_${String(no).padStart(5, "0")}`;
+
+export async function renderSalaryInvoiceCanvas(d: SalaryInvoiceData): Promise<HTMLCanvasElement> {
+  const W = 1240, PAD = 72, CW = W - PAD * 2;
+  const sessionsH = Math.max(1, d.sessions.length) * 46;
+  const H = 1420 + sessionsH;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  ctx.textBaseline = "middle";
+  const grad = ctx.createLinearGradient(0, 0, 0, 340);
+  grad.addColorStop(0, "#f4f7fc"); grad.addColorStop(1, "#ffffff");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = NAVY; roundRect(ctx, PAD, 36, CW * 0.55, 14, 7); ctx.fill();
+  ctx.fillStyle = ORANGE; roundRect(ctx, PAD + CW * 0.55, 36, CW * 0.45, 14, 7); ctx.fill();
+  const logo = await loadLogo();
+  if (logo) {
+    const lw = 430, lh = lw * (logo.height / logo.width);
+    ctx.drawImage(logo, (W - lw) / 2, 66, lw, lh);
+  } else {
+    fitText(ctx, "Mindivora", W / 2, 170, CW, 64, 900, NAVY, "center");
+  }
+  fitText(ctx, "فاتورة مرتب مدرس", W / 2, 392, CW, 54, 900, NAVY, "center");
+  ctx.save();
+  ctx.direction = "ltr"; ctx.textAlign = "center"; ctx.fillStyle = ORANGE;
+  ctx.font = `700 27px ${FONT}`;
+  ctx.fillText("S A L A R Y   I N V O I C E", W / 2, 444);
+  ctx.restore();
+
+  const when = new Date(d.createdAt);
+  const dateTxt = isNaN(when.getTime()) ? d.month
+    : when.toLocaleDateString("ar-EG-u-nu-latn", { day: "numeric", month: "long", year: "numeric" });
+  const monthTxt = d.month
+    ? new Date(`${d.month}-01T00:00:00`).toLocaleDateString("ar-EG-u-nu-latn", { month: "long", year: "numeric" })
+    : "—";
+  ctx.fillStyle = NAVY; roundRect(ctx, PAD, 478, CW, 78, 20); ctx.fill();
+  const meta: [string, string][] = [
+    ["رقم الفاتورة:", salaryInvoiceId(d.salaryNo)],
+    ["شهر المرتب:", monthTxt],
+    ["التاريخ:", dateTxt],
+  ];
+  meta.forEach(([k, v], i) => {
+    const x = W - PAD - 34 - i * (CW / 3);
+    fitText(ctx, k, x, 518, 150, 27, 600, "#ffffff");
+    const kw = ctx.measureText(k).width;
+    fitText(ctx, v, x - kw - 12, 518, CW / 3 - kw - 30, 27, 800, "#ffb37a");
+  });
+
+  let y = 588;
+  const card = (title: string, rows: [string, string][]) => {
+    const h = 78 + rows.length * 58 + 14;
+    ctx.fillStyle = "#ffffff"; roundRect(ctx, PAD, y, CW, h, 22); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.stroke();
+    fitText(ctx, title, W - PAD - 34, y + 42, CW - 68, 33, 900, ORANGE);
+    let ry = y + 96;
+    rows.forEach(([k, v], i) => {
+      if (i > 0) {
+        ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; ctx.setLineDash([7, 7]);
+        ctx.beginPath(); ctx.moveTo(PAD + 34, ry - 29); ctx.lineTo(W - PAD - 34, ry - 29); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      fitText(ctx, k, W - PAD - 34, ry, 380, 27, 600, MUTED);
+      fitText(ctx, v || "—", PAD + 34, ry, CW - 470, 28, 800, NAVY, "left");
+      ry += 58;
+    });
+    y += h + 22;
+  };
+
+  card("بيانات المدرس", [
+    ["اسم المدرس", d.teacherName],
+    ["الإيميل", d.teacherEmail],
+    ["شهر المرتب", monthTxt],
+  ]);
+  card("حساب المرتب", [
+    ["عدد السيشنز", `${d.sessions.length} سيشن`],
+    ["سعر السيشن", money(d.rate)],
+    ["الحساب", `${d.sessions.length} × ${money(d.rate)}`],
+  ]);
+
+  // سجل السيشنز: كل سيشن بتاريخها وجروبها
+  const listH = 78 + sessionsH + 14;
+  ctx.fillStyle = "#ffffff"; roundRect(ctx, PAD, y, CW, listH, 22); ctx.fill();
+  ctx.strokeStyle = LINE; ctx.lineWidth = 2; ctx.stroke();
+  fitText(ctx, "سجل السيشنز", W - PAD - 34, y + 42, CW - 68, 33, 900, ORANGE);
+  let ry = y + 92;
+  if (d.sessions.length === 0) {
+    fitText(ctx, "لا توجد سيشنز مسجلة في الشهر ده", W / 2, ry, CW - 68, 27, 600, MUTED, "center");
+  }
+  d.sessions.forEach((s, i) => {
+    if (i > 0) {
+      ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; ctx.setLineDash([7, 7]);
+      ctx.beginPath(); ctx.moveTo(PAD + 34, ry - 23); ctx.lineTo(W - PAD - 34, ry - 23); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    fitText(ctx, `${i + 1}. ${s.date}`, W - PAD - 34, ry, 300, 26, 700, NAVY);
+    fitText(ctx, [s.course, s.group].filter(Boolean).join(" — "), PAD + 34, ry, CW - 380, 26, 600, MUTED, "left");
+    ry += 46;
+  });
+  y += listH + 22;
+
+  ctx.fillStyle = "#fff4ea"; roundRect(ctx, PAD, y, CW, 92, 18); ctx.fill();
+  ctx.strokeStyle = ORANGE; ctx.lineWidth = 2.5; ctx.stroke();
+  fitText(ctx, "إجمالي المرتب", W - PAD - 34, y + 47, 420, 36, 900, NAVY);
+  fitText(ctx, money(d.total), PAD + 34, y + 47, 520, 38, 900, ORANGE, "left");
+  y += 92 + 34;
+  fitText(ctx, "شكرًا لمجهودك مع Mindivora 💙🧡", W / 2, y, CW, 32, 900, NAVY, "center");
+  ctx.save();
+  ctx.direction = "ltr"; ctx.textAlign = "center"; ctx.fillStyle = MUTED;
+  ctx.font = `600 27px ${FONT}`;
+  ctx.fillText("mindivora.online  •  WhatsApp: +20 111 618 6866", W / 2, y + 52);
+  ctx.restore();
+  return canvas;
+}
+
+const salaryFileBase = (d: SalaryInvoiceData) =>
+  `Mindivora-Salary-${salaryInvoiceId(d.salaryNo)}-${(d.teacherName || "teacher").replace(/[^\p{L}\p{N}]+/gu, "-")}`;
+
+export async function downloadSalaryInvoicePdf(d: SalaryInvoiceData): Promise<void> {
+  const canvas = await renderSalaryInvoiceCanvas(d);
+  download(await canvasToPdf(canvas), `${salaryFileBase(d)}.pdf`);
+}
+export async function downloadSalaryInvoicePng(d: SalaryInvoiceData): Promise<void> {
+  const canvas = await renderSalaryInvoiceCanvas(d);
+  await new Promise<void>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) return reject(new Error("invoice-render-failed"));
+      download(blob, `${salaryFileBase(d)}.png`);
       resolve();
     }, "image/png");
   });

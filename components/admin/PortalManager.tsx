@@ -9,19 +9,23 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { COURSES } from "@/data/courses";
 import {
   fetchStudents, fetchTeachers, fetchAdmins, fetchGroups, fetchAllEnrollments, fetchAllAttendance,
-  fetchAllPayments, fetchStudentPasswords, fetchEnrollmentEvents,
+  fetchAllPayments, fetchStudentPasswords, fetchEnrollmentEvents, fetchExpenses,
   createStudentAccount, createTeacherAccount,
   updateStudentVisibility, updateProfile, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   exitEnrollment, reactivateEnrollment, isActiveEnrollment, paymentTypeLabel,
   formatInvoiceId, invoiceIdMatches, looksLikeInvoiceQuery, courseKeyOf,
-  savePayment, deletePayment,
+  savePayment, deletePayment, saveExpense, deleteExpense,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
   type Profile, type PortalGroup, type Enrollment, type EnrollmentEvent, type AttendanceRow,
-  type Payment, type ScheduleSlot,
+  type Payment, type ScheduleSlot, type Expense,
 } from "@/lib/supabase/portal";
-import { downloadInvoicePdf, downloadInvoicePng, type InvoiceData } from "@/lib/invoice";
+import {
+  downloadInvoicePdf, downloadInvoicePng, type InvoiceData,
+  downloadSalaryInvoicePdf, downloadSalaryInvoicePng, salaryInvoiceId,
+  type SalaryInvoiceData,
+} from "@/lib/invoice";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-3.5 py-2.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -82,7 +86,7 @@ function TableHead({ title, query, setQuery, placeholder, addLabel, onAdd }: {
 }
 
 export default function PortalManager(
-  { section = "operations" }: { section?: "overview" | "operations" | "teachers" | "activity" | "payments" },
+  { section = "operations" }: { section?: "overview" | "operations" | "teachers" | "activity" | "payments" | "expenses" },
 ) {
   const [students, setStudents] = useState<Profile[]>([]);
   const [teachers, setTeachers] = useState<Profile[]>([]);
@@ -108,6 +112,20 @@ export default function PortalManager(
   const [studentQ, setStudentQ] = useState("");
   const [teacherQ, setTeacherQ] = useState("");
   const [teachersMonth, setTeachersMonth] = useState(currentMonth());
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expensesMissing, setExpensesMissing] = useState(false);
+  const [expensesMonth, setExpensesMonth] = useState(currentMonth());
+  const [expenseForm, setExpenseForm] = useState({
+    id: "", title: "", amount: "", expense_date: new Date().toISOString().slice(0, 10),
+    category: "عام", note: "",
+  });
+  const [salaryCalc, setSalaryCalc] = useState<{
+    teacherId: string; teacherName: string; month: string;
+    sessions: number; rate: number; amount: number;
+  } | null>(null);
+  const [rateEdits, setRateEdits] = useState<Record<string, string>>({});
+  const [openSessionsTeacher, setOpenSessionsTeacher] = useState("");
+  const [expenseQ, setExpenseQ] = useState("");
   const [activityQ, setActivityQ] = useState("");
   const [activityMonth, setActivityMonth] = useState("");
   const [payQ, setPayQ] = useState("");
@@ -139,9 +157,10 @@ export default function PortalManager(
   const [editingTeacher, setEditingTeacher] = useState<Profile | null>(null);
 
   const load = useCallback(async () => {
-    const [s, t, adm, g, e, a, p, pw, ev] = await Promise.allSettled([
+    const [s, t, adm, g, e, a, p, pw, ev, ex] = await Promise.allSettled([
       fetchStudents(), fetchTeachers(), fetchAdmins(), fetchGroups(), fetchAllEnrollments(),
       fetchAllAttendance(), fetchAllPayments(), fetchStudentPasswords(), fetchEnrollmentEvents(),
+      fetchExpenses(),
     ]);
     if (s.status === "fulfilled") setStudents(s.value);
     if (t.status === "fulfilled") { setTeachers(t.value); setTeachersMissing(false); }
@@ -151,6 +170,8 @@ export default function PortalManager(
     if (e.status === "fulfilled") setEnrollments(e.value);
     if (ev.status === "fulfilled") { setEnrollmentEvents(ev.value); setEventsMissing(false); }
     else setEventsMissing(true);
+    if (ex.status === "fulfilled") { setExpenses(ex.value); setExpensesMissing(false); }
+    else setExpensesMissing(true);
     if (a.status === "fulfilled") setAttendance(a.value);
     if (p.status === "fulfilled") { setPayments(p.value); setPaymentsMissing(false); }
     else setPaymentsMissing(true);
@@ -185,7 +206,9 @@ export default function PortalManager(
       setNotice("");
       const raw = e instanceof Error ? e.message
         : (e as { message?: string })?.message ?? "";
-      setError(/ended_month|end_reason|enrollment_events|status.*enrollments|column.*status/i.test(raw)
+      setError(/expenses|teacher_rate/i.test(raw)
+        ? "النفقات والمرتبات محتاجة ملف supabase/portal-update-9.sql يتشغل مرة واحدة في SQL Editor، وبعدين جرب تاني."
+        : /ended_month|end_reason|enrollment_events|status.*enrollments|column.*status/i.test(raw)
         ? "إخراج الطالب من الجروب محتاج ملف supabase/portal-update-6.sql يتشغل مرة واحدة في SQL Editor، وبعدين جرب تاني."
         : /is_teacher/i.test(raw)
         ? "صفة المدرس المزدوجة لسه ناقصة في Supabase. شغل ملف supabase/portal-update-5.sql مرة واحدة في SQL Editor وحدّث دالة create-student، وبعدين جرب تاني."
@@ -324,6 +347,33 @@ export default function PortalManager(
       students: studentsInMonth,
       groupSessions: (gid: string) => sessionsByGroup.get(gid)?.size ?? 0,
     };
+  }, [attendance, enrollments, groups]);
+  /** سجل سيشنز مدرس في شهر: كل سيشن بتاريخها وجروبها وكورسها وعدد طلابها. */
+  const teacherSessions = useCallback((teacherId: string, m: string) => {
+    const enrOf = new Map(enrollments.map((e) => [e.id, e]));
+    const groupOf = new Map(groups.map((g) => [g.id, g]));
+    const byKey = new Map<string, {
+      date: string; group: string; course: string; level: string; students: Set<string>;
+    }>();
+    for (const a of attendance) {
+      if (!a.session_date.startsWith(m)) continue;
+      const enr = enrOf.get(a.enrollment_id);
+      if (!enr) continue;
+      const g = groupOf.get(enr.group_id);
+      const owner = a.teacher_id ?? g?.teacher_id;
+      if (owner !== teacherId) continue;
+      const key = `${enr.group_id}|${a.session_date}`;
+      if (!byKey.has(key)) {
+        byKey.set(key, {
+          date: a.session_date, group: g?.name ?? "", course: g?.course ?? "",
+          level: g?.level ?? "", students: new Set(),
+        });
+      }
+      byKey.get(key)!.students.add(a.student_id);
+    }
+    return [...byKey.values()]
+      .map((s) => ({ ...s, studentsCount: s.students.size }))
+      .sort((x, y) => x.date.localeCompare(y.date) || x.group.localeCompare(y.group));
   }, [attendance, enrollments, groups]);
   const today = new Date();
   const weekStart = new Date(today);
@@ -763,6 +813,7 @@ export default function PortalManager(
                 <th className={thCls}>طلاب الشهر المختار</th>
                 <th className={thCls}>سيشنز الأسبوع ده</th>
                 <th className={thCls}>سيشنز الشهر المختار</th>
+                <th className={thCls}>سعر السيشن (ج.م)</th>
                 <th className={thCls}>إجراءات</th>
               </tr></thead>
               <tbody>
@@ -808,6 +859,23 @@ export default function PortalManager(
                       <td className={tdCls}><b>{sessionsTaught(t.id, iso(weekStart), iso(weekEnd))}</b> سيشن</td>
                       <td className={tdCls}><b>{monthStats.sessions}</b> سيشن</td>
                       <td className={`${tdCls} whitespace-nowrap`}>
+                        <span className="flex items-center gap-1.5">
+                          <input type="number" min="0" inputMode="decimal" aria-label={`سعر سيشن ${t.name}`}
+                            className={`${inputCls} !w-24 !px-2.5 !py-1.5 text-center`}
+                            value={rateEdits[t.id] ?? String(t.teacher_rate ?? 0)}
+                            onChange={(e) => setRateEdits({ ...rateEdits, [t.id]: e.target.value })} />
+                          <button type="button" className={smallCls}
+                            disabled={rateEdits[t.id] === undefined
+                              || Number(rateEdits[t.id]) === Number(t.teacher_rate ?? 0)}
+                            onClick={() => void act(async () => {
+                              await updateProfile(t.id, {
+                                teacher_rate: Math.max(0, Number(rateEdits[t.id]) || 0),
+                              });
+                              setRateEdits((r) => { const n = { ...r }; delete n[t.id]; return n; });
+                            }, `اتحفظ سعر سيشن «${t.name}» ✅`)}>حفظ</button>
+                        </span>
+                      </td>
+                      <td className={`${tdCls} whitespace-nowrap`}>
                         <button type="button" className={smallCls}
                           onClick={() => {
                             setEditingTeacher(t);
@@ -832,7 +900,7 @@ export default function PortalManager(
                   );
                 })}
                 {teachers.length === 0 && (
-                  <tr><td className={tdCls} colSpan={7}>لسه ما فيش مدرسين مسجلين — دوس «＋ إضافة مدرس».</td></tr>
+                  <tr><td className={tdCls} colSpan={8}>لسه ما فيش مدرسين مسجلين — دوس «＋ إضافة مدرس».</td></tr>
                 )}
               </tbody>
             </table>
@@ -846,6 +914,406 @@ export default function PortalManager(
           </p>
         </section>
       )}
+
+      {section === "expenses" && (() => {
+        const money = (n: number) => `${Number(n || 0).toLocaleString("ar-EG")} ج.م`;
+        const labelOf = (m: string) => new Date(`${m}-01T00:00:00`)
+          .toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
+        const monthOf = (x: Expense) => x.kind === "salary" && x.salary_month
+          ? x.salary_month : x.expense_date.slice(0, 7);
+        const monthExpenses = expenses.filter((x) => monthOf(x) === expensesMonth);
+        const salaryIdOf = (x: Expense) => salaryInvoiceId(x.salary_no);
+        const expenseMatches = (x: Expense) => {
+          const q = expenseQ.trim().toLowerCase()
+            .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+          if (!q) return true;
+          const teacher = teachers.find((t) => t.id === x.teacher_id);
+          const hay = [x.title, x.category, x.note, teacher?.name, teacher?.email,
+            salaryIdOf(x), x.salary_no != null ? String(x.salary_no) : "",
+            x.salary_no != null ? String(x.salary_no).padStart(5, "0") : "",
+          ].join(" ").toLowerCase();
+          return q.split(/\s+/).every((w) => hay.includes(w)
+            || (w === "salary" && x.kind === "salary"));
+        };
+        const shownExpenses = expenseQ.trim()
+          ? expenses.filter(expenseMatches) : monthExpenses;
+        const salaryInvoiceFor = (x: Expense): SalaryInvoiceData => {
+          const teacher = teachers.find((t) => t.id === x.teacher_id);
+          const m = x.salary_month || x.expense_date.slice(0, 7);
+          return {
+            salaryNo: x.salary_no, createdAt: x.created_at,
+            teacherName: teacher?.name || x.title.replace(/^مرتب\s+/, ""),
+            teacherEmail: teacher?.email || "", month: m,
+            sessions: x.teacher_id ? teacherSessions(x.teacher_id, m)
+              .map((s) => ({ date: s.date, group: s.group, course: s.course })) : [],
+            rate: Number(x.rate || 0), total: Number(x.amount || 0),
+          };
+        };
+        const exportTeacherCsv = (t: Profile) => {
+          const list = teacherSessions(t.id, expensesMonth);
+          const rate = Number(t.teacher_rate ?? 0);
+          const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+          const rows: (string | number)[][] = [
+            ["المدرس", t.name], ["الإيميل", t.email], ["الشهر", expensesMonth],
+            ["عدد السيشنز", list.length], ["سعر السيشن (ج.م)", rate],
+            ["إجمالي المرتب (ج.م)", list.length * rate], [],
+            ["#", "تاريخ السيشن", "الجروب", "الكورس", "المستوى", "عدد الطلاب"],
+            ...list.map((x, i) => [i + 1, x.date, x.group, x.course, x.level, x.studentsCount]),
+            [], ["الإجمالي", `${list.length} سيشن`, "", "", "", list.length * rate],
+          ];
+          const csv = "\uFEFF" + rows.map((r) => r.map(esc).join(",")).join("\r\n");
+          const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `Mindivora_Salary_${t.name.replace(/[^\p{L}\p{N}]+/gu, "-")}_${expensesMonth}.csv`;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          setNotice(`نزل شيت سيشنز «${t.name}» 📊 يفتح في Excel على طول`);
+        };
+        const salariesTotal = monthExpenses.filter((x) => x.kind === "salary")
+          .reduce((n, x) => n + Number(x.amount || 0), 0);
+        const otherTotal = monthExpenses.filter((x) => x.kind !== "salary")
+          .reduce((n, x) => n + Number(x.amount || 0), 0);
+        const byMonth = [...new Set(expenses.map(monthOf))].sort().reverse()
+          .map((m) => ({
+            month: m,
+            total: expenses.filter((x) => monthOf(x) === m)
+              .reduce((n, x) => n + Number(x.amount || 0), 0),
+            salaries: expenses.filter((x) => monthOf(x) === m && x.kind === "salary")
+              .reduce((n, x) => n + Number(x.amount || 0), 0),
+          }));
+        return (
+          <div className="space-y-6">
+            {expensesMissing && (
+              <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+                ⚠️ النفقات والمرتبات لسه مش جاهزة في Supabase. شغل ملف
+                supabase/portal-update-9.sql مرة واحدة في SQL Editor وبعدين حدّث الصفحة.
+              </p>
+            )}
+            <section className={cardCls}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-extrabold text-navy-900">💸 مرتبات المدرسين</h2>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-extrabold text-navy-900">📅 شهر:</span>
+                  <input type="month" aria-label="اختيار شهر المرتبات والنفقات"
+                    className={`${inputCls} !w-auto !rounded-full !py-2`}
+                    value={expensesMonth}
+                    onChange={(e) => { setExpensesMonth(e.target.value || currentMonth()); setSalaryCalc(null); }} />
+                  {expensesMonth !== currentMonth() && (
+                    <button type="button" className={smallCls}
+                      onClick={() => { setExpensesMonth(currentMonth()); setSalaryCalc(null); }}>الشهر الحالي</button>
+                  )}
+                </span>
+              </div>
+              <p className="mt-1 font-medium text-navy-700/85">
+                مرتب كل مدرس = سيشنز الشهر المختار اللي علّم حضورها × سعر السيشن
+                بتاعه (بيتعدل من جدول المدرسين). دوس «احسب المرتب» تشوف الحساب،
+                وبعدين «ادفعها كنفقة» تتسجل في نفقات الشهر.
+              </p>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[760px] border-collapse text-[15px]">
+                  <thead><tr>
+                    <th className={thCls}>المدرس</th><th className={thCls}>سيشنز {labelOf(expensesMonth)}</th>
+                    <th className={thCls}>طلاب الشهر</th><th className={thCls}>سعر السيشن</th>
+                    <th className={thCls}>المرتب المستحق</th><th className={thCls}>إجراءات</th>
+                  </tr></thead>
+                  <tbody>
+                    {teachers.map((t) => {
+                      const stats = teacherMonthStats(t.id, expensesMonth);
+                      const rate = Number(t.teacher_rate ?? 0);
+                      const paid = expenses.find((x) => x.kind === "salary"
+                        && x.teacher_id === t.id && x.salary_month === expensesMonth);
+                      const log = teacherSessions(t.id, expensesMonth);
+                      const logOpen = openSessionsTeacher === t.id;
+                      return (
+                        <>
+                        <tr key={t.id}>
+                          <td className={tdCls}><span className="font-extrabold">👨‍🏫 {t.name}</span></td>
+                          <td className={tdCls}><b>{stats.sessions}</b> سيشن</td>
+                          <td className={tdCls}><b>{stats.students.size}</b> طالب</td>
+                          <td className={tdCls}>{rate > 0 ? money(rate) : <span className="text-amber-700">لسه ما اتحددش</span>}</td>
+                          <td className={tdCls}><b>{money(stats.sessions * rate)}</b>
+                            {paid && <span className={chip("bg-emerald-50 text-emerald-700 ring-emerald-200")}>
+                              اتسجل كنفقة ✅ {money(Number(paid.amount))}
+                            </span>}
+                          </td>
+                          <td className={`${tdCls} whitespace-nowrap`}>
+                            <button type="button" className={btnCls}
+                              onClick={() => setSalaryCalc({
+                                teacherId: t.id, teacherName: t.name, month: expensesMonth,
+                                sessions: stats.sessions, rate, amount: stats.sessions * rate,
+                              })}>🧮 احسب المرتب</button>{" "}
+                            <button type="button" className={smallCls}
+                              onClick={() => setOpenSessionsTeacher(logOpen ? "" : t.id)}>
+                              📋 سجل السيشنز {logOpen ? "▴" : "▾"}</button>{" "}
+                            <button type="button" className={smallCls}
+                              title="تنزيل شيت Excel/CSV بسيشنز المدرس في الشهر"
+                              onClick={() => exportTeacherCsv(t)}>📊 إكسل</button>
+                          </td>
+                        </tr>
+                        {logOpen && (
+                          <tr key={`${t.id}-log`}>
+                            <td className={tdCls} colSpan={6}>
+                              <p className="font-extrabold text-navy-900">
+                                📋 سيشنز {t.name} في {labelOf(expensesMonth)} ({log.length} سيشن)
+                              </p>
+                              {log.length === 0
+                                ? <p className="mt-1 font-medium text-navy-700/80">
+                                    لسه ما فيش سيشنز متعلم حضورها في الشهر ده.
+                                  </p>
+                                : (
+                                  <ul className="mt-2 divide-y divide-navy-100/70">
+                                    {log.map((x, i) => (
+                                      <li key={`${x.date}-${x.group}`}
+                                        className="flex flex-wrap items-center justify-between gap-2 py-2 font-semibold text-navy-900">
+                                        <span>{i + 1}. 📅 {x.date}</span>
+                                        <span className="font-medium text-navy-700/85">
+                                          👥 {x.course} — {x.group}
+                                          {x.level ? ` · ${x.level}` : ""}
+                                          {" · "}{x.studentsCount} طالب
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                            </td>
+                          </tr>
+                        )}
+                        </>
+                      );
+                    })}
+                    {teachers.length === 0 && (
+                      <tr><td className={tdCls} colSpan={6}>لسه ما فيش مدرسين — ضيفهم من صفحة المدرسين.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {salaryCalc && (
+                <div className="mt-5 rounded-[1.4rem] bg-navy-900 p-5 text-white shadow">
+                  <p className="font-bold text-white/75">
+                    🧮 مرتب {salaryCalc.teacherName} — {labelOf(salaryCalc.month)}
+                  </p>
+                  <p className="mt-2 text-2xl font-extrabold" dir="rtl">
+                    {salaryCalc.sessions} سيشن × {money(salaryCalc.rate)} =
+                  </p>
+                  <p className="mt-1 text-4xl font-extrabold text-brand-400">
+                    {money(salaryCalc.amount)}
+                  </p>
+                  {salaryCalc.rate <= 0 && (
+                    <p className="mt-2 font-bold text-amber-300">
+                      ⚠️ سعر السيشن لسه صفر — حدده الأول من جدول المدرسين.
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" className={btnCls} disabled={salaryCalc.amount <= 0}
+                      onClick={() => {
+                        const dup = expenses.some((x) => x.kind === "salary"
+                          && x.teacher_id === salaryCalc.teacherId
+                          && x.salary_month === salaryCalc.month);
+                        if (dup && !window.confirm(
+                          `مرتب «${salaryCalc.teacherName}» لشهر ${labelOf(salaryCalc.month)} متسجل كنفقة قبل كده. تسجله مرة تانية؟`)) return;
+                        void act(async () => {
+                          await saveExpense({
+                            title: `مرتب ${salaryCalc.teacherName} — ${labelOf(salaryCalc.month)}`,
+                            amount: salaryCalc.amount,
+                            expense_date: new Date().toISOString().slice(0, 10),
+                            category: "مرتبات", kind: "salary",
+                            teacher_id: salaryCalc.teacherId,
+                            salary_month: salaryCalc.month,
+                            sessions_count: salaryCalc.sessions, rate: salaryCalc.rate,
+                            note: `${salaryCalc.sessions} سيشن × ${salaryCalc.rate} ج.م`,
+                          });
+                          setSalaryCalc(null);
+                        }, `اتسجل مرتب «${salaryCalc.teacherName}» كنفقة ✅`);
+                      }}>💸 ادفعها كنفقة</button>
+                    <button type="button" className={ghostCls} onClick={() => setSalaryCalc(null)}>إلغاء</button>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className={cardCls}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-extrabold text-navy-900">
+                  🧾 نفقات {labelOf(expensesMonth)}
+                </h2>
+                <input className={`${inputCls} !w-80 !rounded-full`}
+                  placeholder="🔍 ابحث برقم فاتورة المرتب Mindivora_Salary_00001 أو اسم المدرس…"
+                  value={expenseQ} onChange={(e) => setExpenseQ(e.target.value)} />
+              </div>
+              {expenseQ.trim() && (
+                <p className="mt-2 font-bold text-navy-800">
+                  نتائج البحث في كل الشهور: {shownExpenses.length} نفقة
+                  بإجمالي {money(shownExpenses.reduce((n, x) => n + Number(x.amount || 0), 0))}
+                </p>
+              )}
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl bg-red-50 p-4 ring-1 ring-red-100">
+                  <p className="text-2xl font-extrabold text-red-700">{money(salariesTotal + otherTotal)}</p>
+                  <p className="font-bold text-navy-800">إجمالي نفقات الشهر</p>
+                </div>
+                <div className="rounded-2xl bg-violet-50 p-4 ring-1 ring-violet-100">
+                  <p className="text-2xl font-extrabold text-violet-700">{money(salariesTotal)}</p>
+                  <p className="font-bold text-navy-800">منها مرتبات مدرسين</p>
+                </div>
+                <div className="rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-100">
+                  <p className="text-2xl font-extrabold text-amber-700">{money(otherTotal)}</p>
+                  <p className="font-bold text-navy-800">نفقات تانية</p>
+                </div>
+              </div>
+
+              <form className="mt-5 grid gap-3 rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70 sm:grid-cols-2 lg:grid-cols-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!expenseForm.title.trim() || !(Number(expenseForm.amount) > 0)) {
+                    setError("اكتب عنوان النفقة ومبلغ أكبر من صفر."); return;
+                  }
+                  void act(async () => {
+                    await saveExpense({
+                      id: expenseForm.id || undefined,
+                      title: expenseForm.title.trim(),
+                      amount: Number(expenseForm.amount),
+                      expense_date: expenseForm.expense_date,
+                      category: expenseForm.category.trim() || "عام",
+                      note: expenseForm.note.trim(), kind: "expense",
+                    });
+                    setExpenseForm({
+                      id: "", title: "", amount: "",
+                      expense_date: new Date().toISOString().slice(0, 10),
+                      category: "عام", note: "",
+                    });
+                  }, expenseForm.id ? "اتعدلت النفقة ✅" : "اتسجلت النفقة ✅");
+                }}>
+                <label className="font-bold text-navy-800">عنوان النفقة
+                  <input className={`${inputCls} mt-1`} placeholder="مثال: إعلان فيسبوك"
+                    value={expenseForm.title}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, title: e.target.value })} />
+                </label>
+                <label className="font-bold text-navy-800">المبلغ (ج.م)
+                  <input className={`${inputCls} mt-1`} type="number" min="0" inputMode="decimal"
+                    placeholder="0" value={expenseForm.amount}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })} />
+                </label>
+                <label className="font-bold text-navy-800">التاريخ
+                  <input className={`${inputCls} mt-1`} type="date" value={expenseForm.expense_date}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, expense_date: e.target.value })} />
+                </label>
+                <label className="font-bold text-navy-800">التصنيف
+                  <input className={`${inputCls} mt-1`} placeholder="عام / تسويق / أدوات…"
+                    value={expenseForm.category}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })} />
+                </label>
+                <label className="font-bold text-navy-800">ملحوظة
+                  <input className={`${inputCls} mt-1`} placeholder="اختياري"
+                    value={expenseForm.note}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, note: e.target.value })} />
+                </label>
+                <span className="flex items-end gap-2">
+                  <button type="submit" className={btnCls}>
+                    {expenseForm.id ? "💾 حفظ التعديل" : "＋ إضافة نفقة"}
+                  </button>
+                  {expenseForm.id && (
+                    <button type="button" className={ghostCls}
+                      onClick={() => setExpenseForm({
+                        id: "", title: "", amount: "",
+                        expense_date: new Date().toISOString().slice(0, 10),
+                        category: "عام", note: "",
+                      })}>إلغاء</button>
+                  )}
+                </span>
+              </form>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[720px] border-collapse text-[15px]">
+                  <thead><tr>
+                    <th className={thCls}>النفقة</th><th className={thCls}>التصنيف</th>
+                    <th className={thCls}>التاريخ</th><th className={thCls}>المبلغ</th>
+                    <th className={thCls}>إجراءات</th>
+                  </tr></thead>
+                  <tbody>
+                    {shownExpenses.map((x) => (
+                      <tr key={x.id}>
+                        <td className={tdCls}>
+                          <span className="font-extrabold">
+                            {x.kind === "salary" ? "💸 " : "🧾 "}{x.title}
+                          </span>
+                          {x.note && <span className="block text-sm font-medium text-navy-700/75">{x.note}</span>}
+                          {x.kind === "salary" && (
+                            <button type="button" title="نسخ رقم فاتورة المرتب"
+                              className="mt-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-navy-900 px-3 py-1 text-[13px] font-extrabold leading-none text-white transition hover:bg-navy-700"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(salaryIdOf(x));
+                                setNotice(`اتنسخ رقم فاتورة المرتب ${salaryIdOf(x)} 📋`);
+                              }}>
+                              🧾 <span dir="ltr">{salaryIdOf(x)}</span>
+                            </button>
+                          )}
+                        </td>
+                        <td className={tdCls}>{x.category}</td>
+                        <td className={tdCls}>{x.expense_date}</td>
+                        <td className={tdCls}><b>{money(Number(x.amount))}</b></td>
+                        <td className={`${tdCls} whitespace-nowrap`}>
+                          {x.kind === "salary" && (<>
+                            <button type="button" className={smallCls}
+                              title="تنزيل فاتورة المرتب PDF"
+                              onClick={() => void downloadSalaryInvoicePdf(salaryInvoiceFor(x))
+                                .then(() => setNotice("نزلت فاتورة المرتب ✅"))
+                                .catch(() => setError("ما قدرتش أعمل فاتورة المرتب، جرب تاني."))}>
+                              🧾 إنفويس PDF</button>{" "}
+                            <button type="button" className={smallCls}
+                              title="تنزيل فاتورة المرتب صورة PNG"
+                              onClick={() => void downloadSalaryInvoicePng(salaryInvoiceFor(x))
+                                .then(() => setNotice("نزلت فاتورة المرتب ✅"))
+                                .catch(() => setError("ما قدرتش أعمل فاتورة المرتب، جرب تاني."))}>
+                              🖼️ PNG</button>{" "}
+                          </>)}
+                          {x.kind !== "salary" && (
+                            <button type="button" className={smallCls}
+                              onClick={() => setExpenseForm({
+                                id: x.id, title: x.title, amount: String(x.amount),
+                                expense_date: x.expense_date, category: x.category, note: x.note ?? "",
+                              })}>✏️ تعديل</button>
+                          )}{" "}
+                          <button type="button" className={`${smallCls} text-red-600`}
+                            onClick={() => confirmDelete(`النفقة «${x.title}»`,
+                              () => deleteExpense(x.id), "اتمسحت النفقة")}>🗑️</button>
+                        </td>
+                      </tr>
+                    ))}
+                    {shownExpenses.length === 0 && (
+                      <tr><td className={tdCls} colSpan={5}>
+                        لسه ما فيش نفقات مسجلة في {labelOf(expensesMonth)}.
+                      </td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {byMonth.length > 0 && (
+                <>
+                  <h3 className="mt-6 font-extrabold text-navy-900">📅 النفقات شهر بشهر</h3>
+                  <ul className="mt-2 divide-y divide-navy-100/70">
+                    {byMonth.map((r) => (
+                      <li key={r.month}>
+                        <button type="button"
+                          className="flex w-full flex-wrap items-center justify-between gap-2 py-2.5 text-start font-bold text-navy-900 hover:text-brand-600"
+                          onClick={() => { setExpensesMonth(r.month); setSalaryCalc(null); }}>
+                          <span>{labelOf(r.month)} ({r.month})</span>
+                          <span className="font-medium text-navy-700/85">
+                            الإجمالي <b className="text-navy-900">{money(r.total)}</b>
+                            {" · "}مرتبات {money(r.salaries)}
+                            {" · "}تانية {money(r.total - r.salaries)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {section === "operations" && (<>
 
