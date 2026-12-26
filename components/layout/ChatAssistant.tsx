@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useApp } from "@/components/providers/AppProviders";
-import { COURSES } from "@/data/courses";
+import { cannedReply, KB_AR, KB_EN, type ChatContext } from "@/lib/chatbot";
 import { asset } from "@/lib/asset";
 
 /**
@@ -14,101 +14,6 @@ import { asset } from "@/lib/asset";
  */
 
 type Msg = { role: "bot" | "user"; text: string };
-
-const KB_AR =
-  "Mindivora أكاديمية STEAM أونلاين للأطفال والشباب من 7 إلى 18 سنة. الكورسات: Robotics (5 مستويات)، Game Development (6)، Mobile Development (6)، Web Development (12)، 3D Design (11). المستوى الواحد 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع (4 أسابيع). المجموعة بحد أقصى 6 طلاب. السعر 980 جنيه للمستوى بدل 1400 بخصم رأس السنة 30%. فيه حصة تجريبية مجانية، وتقارير شهرية لولي الأمر. الحجز من صفحة الحجز في الموقع.";
-const KB_EN =
-  "Mindivora is an online STEAM academy for ages 7-18. Courses: Robotics (5 levels), Game Development (6), Mobile Development (6), Web Development (12), 3D Design (11). Each level is 8 sessions, 90 minutes each, 2 per week (4 weeks). Max 6 students per group. Price EGP 980 per level instead of 1,400 (30% New Year discount). Free trial session available, monthly parent reports. Booking is on the website booking page.";
-
-function normalize(s: string) {
-  return s
-    .toLowerCase()
-    .replace(/[ً-ٰٟ]/g, "")
-    .replace(/[إأآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ئ/g, "ي");
-}
-const has = (q: string, words: string[]) => words.some((w) => q.includes(normalize(w)));
-
-const COURSE_KEYS: Record<string, string[]> = {
-  robotics: ["روبوت", "روبوتيكس", "robot", "arduino", "اردوينو", "الكترونيات", "electronics"],
-  "game-development": ["لعبه", "العاب", "جيم", "game", "unity", "scratch", "سكراتش"],
-  "mobile-development": ["موبايل", "تطبيق", "ابلكيشن", "mobile", "app", "flutter", "اندرويد", "android"],
-  "web-development": ["ويب", "موقع", "برمجه مواقع", "web", "website", "html"],
-  "3d-design": ["ثري دي", "ثلاثي", "تصميم", "3d", "tinkercad", "طباعه"],
-};
-
-function canned(raw: string, ar: boolean): string | null {
-  const q = normalize(raw);
-  const price = ar
-    ? "سعر المستوى الواحد 980 جنيه بدل 1400 بخصم رأس السنة 30%، والمستوى 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع."
-    : "One level is EGP 980 instead of 1,400 (30% New Year discount): 8 sessions, 90 minutes each, 2 per week.";
-
-  // كورس معين
-  for (const c of COURSES) {
-    if (has(q, COURSE_KEYS[c.slug] ?? [])) {
-      const titles = c.levels.slice(0, 3).map((l) => l.title).join("، ");
-      return ar
-        ? `كورس ${c.title} عندنا ${c.levels.length} مستويات، بيبدأ بـ ${titles} وبيكمل لحد مشاريع متقدمة. ${price} تحب تحجز حصة تجريبية مجانية الأول؟`
-        : `${c.title} has ${c.levels.length} levels, starting with ${titles} and building up to advanced projects. ${price} Would you like a free trial session first?`;
-    }
-  }
-  if (has(q, ["سعر", "بكام", "تكلفه", "فلوس", "خصم", "price", "cost", "much", "discount", "offer", "عرض"]))
-    return price + (ar ? " وفيه حصة تجريبية مجانية قبل ما تقرر." : " A free trial session is available before you decide.");
-  if (has(q, ["كورس", "كورسات", "course", "عندكم ايه", "بتقدموا", "البرامج"]))
-    return ar
-      ? `عندنا 5 كورسات أونلاين من سن 7 إلى 18: Robotics، Game Development، Mobile Development، Web Development، و3D Design. ${price} ابنك عنده كام سنة وبيحب إيه؟ وأرشح لك الأنسب.`
-      : `We offer 5 online courses for ages 7-18: Robotics, Game Development, Mobile Development, Web Development and 3D Design. ${price} How old is your child and what do they enjoy?`;
-  if (has(q, ["تجريبي", "trial", "اجرب", "مجاني", "free"]))
-    return ar
-      ? "أيوه، فيه حصة تجريبية مجانية. احجزها من صفحة الحجز واختار الكورس المناسب لسن ابنك، وهنتواصل معاك لتأكيد المعاد."
-      : "Yes, there is a free trial session. Book it from the booking page, choose the course that fits your child's age, and we will contact you to confirm the time.";
-  if (has(q, ["احجز", "حجز", "اشترك", "تسجيل", "book", "join", "register", "enroll"]))
-    return ar
-      ? "الحجز من صفحة الحجز في الموقع: اختار الكورس والمستوى وسيب بياناتك، وهنكلمك نأكد المعاد. ولو لسه متردد، ابدأ بالحصة التجريبية المجانية."
-      : "Booking is on the website booking page: choose the course and level, leave your details, and we will call to confirm. Not sure yet? Start with the free trial.";
-  if (has(q, ["معاد", "مواعيد", "امتي", "يوم", "ساعه", "schedule", "when", "time", "days"]))
-    return ar
-      ? "الحصص أونلاين، حصتين في الأسبوع، الحصة 90 دقيقة، والمستوى بيخلص في 4 أسابيع. المواعيد بتتظبط حسب المجموعة المناسبة لسن ابنك بعد الحجز."
-      : "Sessions are online, 2 per week, 90 minutes each, and a level finishes in 4 weeks. Exact days/times are set with the group that fits your child's age after booking.";
-  if (has(q, ["سن", "عمر", "سنه", "age", "old", "طفل", "ابني", "بنتي"]))
-    return ar
-      ? "كورساتنا من سن 7 إلى 18 سنة، وكل كورس متقسم مستويات حسب السن والمستوى. قولي سن ابنك واهتمامه (روبوتات، ألعاب، تطبيقات، مواقع، تصميم) وأقولك يبدأ منين."
-      : "Our courses are for ages 7-18, with levels matched to age and experience. Tell me your child's age and interest (robots, games, apps, websites, design) and I will suggest a starting point.";
-  if (has(q, ["اونلاين", "online", "حضور", "مكان", "فين", "where"]))
-    return ar
-      ? "كل الكورسات أونلاين بالكامل، ابنك يحضر من البيت، والمجموعة صغيرة بحد أقصى 6 طلاب عشان المتابعة تبقى قوية."
-      : "All courses are fully online from home, in small groups of max 6 students for close follow-up.";
-  if (has(q, ["مجموعه", "عدد", "group", "students", "طلاب"]))
-    return ar
-      ? "المجموعة بحد أقصى 6 طلاب بس، عشان كل طالب ياخد حقه في الشرح والتطبيق والمتابعة."
-      : "Groups are capped at 6 students so every student gets proper guidance and hands-on time.";
-  if (has(q, ["تقرير", "متابعه", "تقدم", "report", "progress", "ولي الامر"]))
-    return ar
-      ? "بنبعت لولي الأمر تقرير شهري عن تقدم ابنه ومشاريعه، عشان تبقى شايف هو وصل لفين خطوة بخطوة."
-      : "Parents receive a monthly report on their child's progress and projects.";
-  if (has(q, ["دفع", "ادفع", "payment", "pay", "كاش", "تحويل"]))
-    return ar
-      ? `الدفع بيكون بعد تأكيد الحجز والتواصل معاك، و${price}`
-      : `Payment is arranged after we confirm your booking and contact you. ${price}`;
-  if (has(q, ["مستوي", "ليفل", "level", "حصص", "sessions", "مده", "duration"]))
-    return ar
-      ? `المستوى الواحد 8 حصص في 4 أسابيع، الحصة 90 دقيقة. Robotics خمسة مستويات، Game وMobile ستة، Web اتناشر، و3D Design حداشر مستوى. ${price}`
-      : `Each level is 8 sessions over 4 weeks, 90 minutes each. Robotics has 5 levels, Game and Mobile 6, Web 12, 3D Design 11. ${price}`;
-  if (has(q, ["سلام", "اهلا", "هاي", "hello", "hi", "صباح", "مساء"]))
-    return ar
-      ? "أهلًا بيك في Mindivora 👋 اسألني عن الكورسات والأسعار والمواعيد، أو قولي سن ابنك واهتمامه وأرشح لك الكورس المناسب."
-      : "Welcome to Mindivora 👋 Ask me about courses, prices and schedules, or tell me your child's age and interest.";
-  if (has(q, ["شكرا", "thanks", "thank"]))
-    return ar ? "العفو، تحت أمرك في أي وقت 🌟" : "You are welcome, anytime 🌟";
-  if (has(q, ["تواصل", "رقم", "تليفون", "فيسبوك", "facebook", "contact", "phone"]))
-    return ar
-      ? "تقدر تكلمنا على صفحتنا على فيسبوك من زرار فيسبوك اللي على الشمال، أو احجز من الموقع وهنكلمك إحنا."
-      : "You can message us on our Facebook page via the Facebook button on the left, or book on the site and we will contact you.";
-  return null;
-}
 
 async function askAI(history: Msg[], ar: boolean): Promise<string | null> {
   const ctrl = new AbortController();
@@ -155,6 +60,7 @@ export default function ChatAssistant() {
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [ctx, setCtx] = useState<ChatContext>({});
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const welcome: Msg = {
@@ -165,8 +71,8 @@ export default function ChatAssistant() {
   };
   const shown = msgs.length ? msgs : [welcome];
   const chips = ar
-    ? ["الكورسات والأسعار", "احجز حصة تجريبية", "المواعيد", "عندي سؤال تاني"]
-    : ["Courses & prices", "Book a free trial", "Schedules", "I have another question"];
+    ? ["الكورسات والأسعار", "احجز حصة تجريبية", "المواعيد", "ايه الكورس المناسب لسن ابني؟"]
+    : ["Courses & prices", "Book a free trial", "Schedules", "Which course fits my child's age?"];
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -180,9 +86,17 @@ export default function ChatAssistant() {
     setInput("");
     const withUser = [...shown, { role: "user" as const, text }];
     setMsgs(withUser);
-    const quick = canned(text, ar);
+    const quick = cannedReply(text, ar, ctx);
     if (quick) {
-      setMsgs([...withUser, { role: "bot", text: quick }]);
+      setCtx(quick.context);
+      const lastBot = [...shown].reverse().find((m) => m.role === "bot")?.text;
+      const reply =
+        quick.text === lastBot
+          ? ar
+            ? "تمام، عشان أرشح لك بدقة أكتر: هو ميال لإيه أكتر (روبوتات، ألعاب، تطبيقات، مواقع، تصميم)؟ أو احجز حصة تجريبية مجانية وهنقيّم مستواه ونبدأ من النقطة الصح."
+            : "To recommend more precisely: what are they most into (robots, games, apps, websites, design)? Or book a free trial and we will assess their level."
+          : quick.text;
+      setMsgs([...withUser, { role: "bot", text: reply }]);
       return;
     }
     setBusy(true);
