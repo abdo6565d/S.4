@@ -14,6 +14,7 @@ import {
   updateStudentVisibility, updateProfile, deleteStudent,
   saveGroup, deleteGroup, createEnrollment, updateEnrollment, deleteEnrollment,
   exitEnrollment, reactivateEnrollment, isActiveEnrollment, paymentTypeLabel,
+  formatInvoiceId, invoiceIdMatches, looksLikeInvoiceQuery, courseKeyOf,
   savePayment, deletePayment,
   WEEK_DAYS, currentMonth, formatTime, groupSchedule, normalizeDay, normalizeTime,
   isTeacherProfile,
@@ -108,6 +109,7 @@ export default function PortalManager(
   const [teacherQ, setTeacherQ] = useState("");
   const [activityQ, setActivityQ] = useState("");
   const [activityMonth, setActivityMonth] = useState("");
+  const [payQ, setPayQ] = useState("");
 
   const [studentForm, setStudentForm] = useState({
     name: "", email: "", password: "", parent_name: "", parent_phone: "",
@@ -214,7 +216,8 @@ export default function PortalManager(
     const course = enr?.portal_groups?.course ?? "";
     const level = enr?.portal_groups?.level ?? "";
     return {
-      paymentId: pay.id, createdAt: pay.created_at,
+      paymentId: pay.id, invoiceNo: pay.invoice_no ?? null,
+      invoiceCourse: pay.invoice_course ?? courseKeyOf(course), createdAt: pay.created_at,
       studentName: enr?.profiles?.name || st?.name || studentName(pay.student_id),
       studentEmail: enr?.profiles?.email || st?.email || "",
       groupName: enr?.portal_groups?.name ?? "",
@@ -253,6 +256,23 @@ export default function PortalManager(
       </button>
     </>
   );
+  /** رقم الفاتورة التسلسلي واضح جنب الدفعة، ودوسة تنسخه للبحث/الرد. */
+  const invoiceIdOf = (pay: Payment) => formatInvoiceId(
+    pay.invoice_course
+      ?? courseKeyOf(enrollments.find((e) => e.id === pay.enrollment_id)?.portal_groups?.course),
+    pay.invoice_no);
+  const invoiceNoBadge = (pay: Payment) => pay.invoice_no == null
+    ? <span className={chip("bg-amber-50 text-amber-700 ring-amber-200")}>رقم الفاتورة لسه ما اتسجلش</span>
+    : (
+      <button type="button" title="نسخ رقم الفاتورة"
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-navy-900 px-3 py-1 text-[13px] font-extrabold leading-none text-white transition hover:bg-navy-700"
+        onClick={() => {
+          void navigator.clipboard?.writeText(invoiceIdOf(pay));
+          setNotice(`اتنسخ رقم الفاتورة ${invoiceIdOf(pay)} 📋`);
+        }}>
+        🧾 <span dir="ltr">{invoiceIdOf(pay)}</span>
+      </button>
+    );
   const teacherName = (id?: string | null) => teachers.find((t) => t.id === id)?.name || "";
   const sessionsTaught = useCallback((teacherId: string, from: string, to: string) => {
     const groupOf = new Map(enrollments.map((e) => [e.id, e.group_id]));
@@ -389,6 +409,15 @@ export default function PortalManager(
           supabase/portal-update-6.sql مرة واحدة في SQL Editor. باقي الأقسام شغالة عادي.
         </p>
       )}
+      {payments.length > 0 && payments.some((x) => x.invoice_no == null)
+        && (section === "payments" || section === "activity") && (
+        <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
+          ⚠️ أرقام الفواتير التسلسلية (Mindivora_Robotics_00001…) لسه ما اتسجلتش. شغل ملف
+          supabase/portal-update-8.sql مرة واحدة في SQL Editor: الدفعات
+          الموجودة هتترقم بترتيب إنشائها، وكل دفعة جديدة هتاخد الرقم اللي
+          بعده تلقائيًا، وتقدر تبحث برقم الفاتورة. باقي الأقسام شغالة عادي.
+        </p>
+      )}
       {missingThisMonth.length > 0 && section === "payments" && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
@@ -493,7 +522,9 @@ export default function PortalManager(
           ...enrollments.map((e) => e.created_at.slice(0, 7)),
           ...endedEnrollments.map((e) => e.ended_month ?? ""),
         ].filter(Boolean))].sort().reverse();
-        const shown = students.filter((st) => match(activityQ, st.name, st.email, st.parent_name, st.parent_phone));
+        const shown = students.filter((st) =>
+          match(activityQ, st.name, st.email, st.parent_name, st.parent_phone)
+          || payments.some((x) => x.student_id === st.id && invoiceIdMatches(activityQ, x.invoice_course, x.invoice_no)));
         const monthName = (m: string) =>
           new Date(`${m}-01T00:00:00`).toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
         return (
@@ -501,7 +532,7 @@ export default function PortalManager(
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-extrabold text-navy-900">📜 نشاط الطلاب</h2>
               <div className="flex flex-wrap items-center gap-2">
-                <input className={`${inputCls} !w-56 !rounded-full`} placeholder="🔍 ابحث باسم الطالب…"
+                <input className={`${inputCls} !w-80 !rounded-full`} placeholder="🔍 ابحث باسم الطالب أو رقم الفاتورة Mindivora_Robotics_00004…"
                   value={activityQ} onChange={(e) => setActivityQ(e.target.value)} />
                 <select className={`${inputCls} !w-auto !rounded-full`} value={activityMonth}
                   onChange={(e) => setActivityMonth(e.target.value)}>
@@ -522,13 +553,18 @@ export default function PortalManager(
               {shown.map((st) => {
                 const mineActive = activeEnrollments.filter((e) => e.student_id === st.id);
                 const myEvents = enrollmentEvents.filter((e) => e.student_id === st.id);
-                const myPayments = payments.filter((x) => x.student_id === st.id);
+                // البحث برقم فاتورة يركز على الدفعة دي بس وشهرها.
+                const invoiceSearch = looksLikeInvoiceQuery(activityQ);
+                const myPayments = payments.filter((x) => x.student_id === st.id
+                  && (!invoiceSearch || invoiceIdMatches(activityQ, x.invoice_course, x.invoice_no)));
                 const myAttendance = attendance.filter((a) => a.student_id === st.id);
-                const myMonths = [...new Set([
-                  ...myEvents.map((e) => e.event_month),
-                  ...myPayments.map((x) => x.month),
-                  ...myAttendance.map((a) => a.session_date.slice(0, 7)),
-                ])].filter((m) => !activityMonth || m === activityMonth).sort().reverse();
+                const myMonths = [...new Set(invoiceSearch
+                  ? myPayments.map((x) => x.month)
+                  : [
+                      ...myEvents.map((e) => e.event_month),
+                      ...myPayments.map((x) => x.month),
+                      ...myAttendance.map((a) => a.session_date.slice(0, 7)),
+                    ])].filter((m) => !activityMonth || m === activityMonth).sort().reverse();
                 return (
                   <article key={st.id} className="rounded-[1.4rem] bg-[#fbfdff] p-5 ring-1 ring-navy-100/70">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -581,7 +617,8 @@ export default function PortalManager(
                               {pays.map((pay) => {
                                 const enr = enrollments.find((e) => e.id === pay.enrollment_id);
                                 return (
-                                  <p key={pay.id} className="mt-2 flex flex-wrap items-center font-medium text-navy-800">
+                                  <p key={pay.id} className="mt-2 flex flex-wrap items-center gap-1.5 font-medium text-navy-800">
+                                    {invoiceNoBadge(pay)}
                                     💰 دفع {paymentTypeLabel(pay)} — {enr?.portal_groups?.name || "الجروب"}
                                     {enr?.portal_groups?.course ? ` · ${enr.portal_groups.course}` : ""}
                                     {pay.payment_type === "session" && pay.sessions_count ? ` · ${pay.sessions_count} سيشن` : ""}
@@ -975,6 +1012,9 @@ export default function PortalManager(
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع</h2>
           <div className="flex flex-wrap items-center gap-2">
+            <input className={`${inputCls} !w-96 max-w-full !rounded-full !py-2`}
+              placeholder="🔍 ابحث برقم الفاتورة Mindivora_Robotics_00004 أو اسم الطالب…"
+              value={payQ} onChange={(e) => setPayQ(e.target.value)} />
             <input type="month" className={`${inputCls} !w-auto !rounded-full !py-2`}
               value={paymentsMonth} onChange={(e) => setPaymentsMonth(e.target.value || currentMonth())} />
             <button type="button" className={btnCls}
@@ -987,20 +1027,39 @@ export default function PortalManager(
           </div>
         </div>
         <p className="mt-1 font-medium text-navy-700/85">
-          كل دفعة مربوطة بجروب وكورس معين ونوعها باين: شهري أو بالسيشن،
-          كاملة أو جزئية. اختار الشهر وشوف اتدفع إيه فيه لكل طالب وجروب،
-          وضيف أو عدّل أي دفعة بنفسك. وجنب كل دفعة زرار «🧾 إنفويس» ينزّل
-          فاتورتها PDF أو صورة وقت ما تحب — الفاتورة بتتولد من بيانات الدفعة
-          نفسها، وموجودة كمان جنب كل دفعة في «📜 نشاط الطلاب».
+          كل دفعة لها رقم فاتورة تسلسلي واضح ومتسجل بشكله الرسمي
+          (Mindivora_Robotics_00001، Mindivora_Robotics_00002… والترقيم
+          لكل كورس لوحده)
+          وهو نفس الرقم اللي على الإنفويس. ولي الأمر قال «أنا دفعت»؟ ابحث
+          برقم الفاتورة أو اسم الطالب فوق — البحث بيدور في كل الشهور مش
+          الشهر المعروض بس. وكل دفعة مربوطة بجروب وكورس معين ونوعها باين:
+          شهري أو بالسيشن، كاملة أو جزئية. اختار الشهر وشوف اتدفع إيه فيه
+          لكل طالب وجروب، وضيف أو عدّل أي دفعة بنفسك. وجنب كل دفعة زرار
+          «🧾 إنفويس» ينزّل فاتورتها PDF أو صورة وقت ما تحب — الفاتورة
+          بتتولد من بيانات الدفعة نفسها، وموجودة كمان جنب كل دفعة في
+          «📜 نشاط الطلاب».
         </p>
         {(() => {
           const viewLabel = new Date(`${paymentsMonth}-01T00:00:00`)
             .toLocaleDateString("ar-EG", { month: "long", year: "numeric" });
-          const viewPayments = payments.filter((x) => x.month === paymentsMonth)
-            .slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+          // البحث برقم الفاتورة/الطالب بيدور في كل الشهور، مش الشهر المعروض بس.
+          const searching = payQ.trim().length > 0;
+          const payMatches = (pay: Payment) => {
+            const enr = enrollments.find((e) => e.id === pay.enrollment_id);
+            const st = students.find((s) => s.id === pay.student_id);
+            return invoiceIdMatches(payQ, pay.invoice_course ?? enr?.portal_groups?.course, pay.invoice_no)
+              || match(payQ, enr?.profiles?.name, st?.name, enr?.profiles?.email,
+                       st?.email, st?.parent_name, st?.parent_phone,
+                       enr?.portal_groups?.name, enr?.portal_groups?.course);
+          };
+          const viewPayments = payments
+            .filter((x) => searching ? payMatches(x) : x.month === paymentsMonth)
+            .slice().sort((a, b) => (a.invoice_no ?? 0) - (b.invoice_no ?? 0)
+              || a.created_at.localeCompare(b.created_at));
           const viewDue = viewPayments.reduce((sum, x) => sum + Number(x.amount_due || 0), 0);
           const viewPaid = viewPayments.reduce((sum, x) => sum + Number(x.amount_paid || 0), 0);
-          const missing = activeEnrollments.filter((e) => !monthAggregate(e.id, paymentsMonth));
+          const missing = searching ? []
+            : activeEnrollments.filter((e) => !monthAggregate(e.id, paymentsMonth));
           const openEdit = (pay: Payment) => {
             setPayForm({
               id: pay.id, enrollment_id: pay.enrollment_id, month: pay.month,
@@ -1017,7 +1076,7 @@ export default function PortalManager(
               <div className="mt-4 grid gap-4 sm:grid-cols-3">
                 <div className="rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-100">
                   <p className="text-2xl font-extrabold text-emerald-700">{viewPaid.toLocaleString("ar-EG")} ج.م</p>
-                  <p className="font-bold text-navy-800">اتدفع في {viewLabel}</p>
+                  <p className="font-bold text-navy-800">{searching ? "اتدفع في نتائج البحث" : `اتدفع في ${viewLabel}`}</p>
                 </div>
                 <div className="rounded-2xl bg-[#fbfdff] p-4 ring-1 ring-navy-100/70">
                   <p className="text-2xl font-extrabold text-navy-900">{viewDue.toLocaleString("ar-EG")} ج.م</p>
@@ -1028,9 +1087,16 @@ export default function PortalManager(
                   <p className="font-bold text-navy-800">لسه ما اتدفعش</p>
                 </div>
               </div>
+              {searching && (
+                <p className="mt-4 flex flex-wrap items-center gap-2 font-bold text-navy-800">
+                  🔍 نتائج البحث عن «{payQ.trim()}» في كل الشهور: {viewPayments.length} دفعة.
+                  <button type="button" className={smallCls} onClick={() => setPayQ("")}>✖ امسح البحث</button>
+                </p>
+              )}
               <div className="mt-4 overflow-x-auto">
-                <table className="w-full min-w-[900px] border-collapse text-[15px]">
+                <table className="w-full min-w-[1020px] border-collapse text-[15px]">
                   <thead><tr>
+                    <th className={thCls}>رقم الفاتورة</th>
                     <th className={thCls}>الطالب</th><th className={thCls}>الجروب · الكورس · الليفل</th>
                     <th className={thCls}>نوع الدفع</th><th className={thCls}>المستحق / المدفوع</th>
                     <th className={thCls}>الحالة</th><th className={thCls}>إجراءات</th>
@@ -1040,6 +1106,10 @@ export default function PortalManager(
                       const enr = enrollments.find((e) => e.id === pay.enrollment_id);
                       return (
                         <tr key={pay.id}>
+                          <td className={tdCls}>
+                            {invoiceNoBadge(pay)}
+                            <span dir="ltr" className="block text-sm font-medium text-navy-700/70">{pay.month}</span>
+                          </td>
                           <td className={`${tdCls} font-extrabold`}>
                             {enr?.profiles?.name || studentName(pay.student_id)}
                             {!isActiveEnrollment(enr) && (
@@ -1085,6 +1155,7 @@ export default function PortalManager(
                     })}
                     {missing.map((e) => (
                       <tr key={`missing-${e.id}`} className="bg-red-50/40">
+                        <td className={tdCls}>—</td>
                         <td className={`${tdCls} font-extrabold`}>{e.profiles?.name || studentName(e.student_id)}</td>
                         <td className={tdCls}>
                           {e.portal_groups?.name} · {e.portal_groups?.course}
@@ -1105,7 +1176,11 @@ export default function PortalManager(
                       </tr>
                     ))}
                     {viewPayments.length === 0 && missing.length === 0 && (
-                      <tr><td className={tdCls} colSpan={6}>ما فيش دفعات ولا اشتراكات شغالة في {viewLabel}.</td></tr>
+                      <tr><td className={tdCls} colSpan={7}>
+                        {searching
+                          ? `ما فيش دفعة برقم الفاتورة أو الاسم «${payQ.trim()}» في أي شهر. اتأكد من الرقم — شكله Mindivora_Robotics_00004.`
+                          : `ما فيش دفعات ولا اشتراكات شغالة في ${viewLabel}.`}
+                      </td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1693,7 +1768,8 @@ export default function PortalManager(
                   {myPayments.map((pay) => {
                     const enr = enrollments.find((e) => e.id === pay.enrollment_id);
                     return (
-                      <li key={pay.id} className="flex flex-wrap items-center py-2.5 font-medium text-navy-800">
+                      <li key={pay.id} className="flex flex-wrap items-center gap-1.5 py-2.5 font-medium text-navy-800">
+                        {invoiceNoBadge(pay)}
                         <span dir="ltr" className="font-bold">{pay.month}</span>
                         <span className="ms-2">
                           {paymentTypeLabel(pay)} — {enr?.portal_groups?.name || "جروب"}

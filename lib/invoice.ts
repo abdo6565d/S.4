@@ -9,6 +9,12 @@ import { asset } from "./asset";
 
 export interface InvoiceData {
   paymentId: string;
+  /** رقم الفاتورة التسلسلي لكل كورس من قاعدة البيانات (تحديث 8):
+   *  Mindivora_Robotics_00004. غايب قبل تشغيل portal-update-8.sql
+   *  فبيتستخدم الشكل القديم مؤقتًا. */
+  invoiceNo?: number | null;
+  /** أول كلمة من اسم الكورس (Robotics/Game/…) لقطة مع الدفعة. */
+  invoiceCourse?: string | null;
   createdAt: string; // ISO — تاريخ ووقت تسجيل الدفعة
   studentName: string;
   studentEmail: string;
@@ -26,8 +32,15 @@ export interface InvoiceData {
   note?: string;
 }
 
-/** رقم فاتورة ثابت لكل دفعة: نفس الدفعة = نفس الرقم كل مرة. */
+/** رقم فاتورة ثابت لكل دفعة: نفس الدفعة = نفس الرقم كل مرة.
+ *  الشكل الرسمي Mindivora_Robotics_00004 من عدّاد الكورس في
+ *  قاعدة البيانات، وهو نفس الرقم اللي بيتبحث بيه في الأدمن.
+ *  الشكل القديم احتياطي بس لحد ما portal-update-8.sql يتشغل. */
 export function invoiceNumber(d: InvoiceData): string {
+  if (d.invoiceNo != null) {
+    const key = (d.invoiceCourse || d.course || "").trim().split(/\s+/)[0] || "Course";
+    return `Mindivora_${key}_${String(d.invoiceNo).padStart(5, "0")}`;
+  }
   const year = (d.createdAt || d.month || "").slice(0, 4) || "2026";
   const tail = (d.paymentId || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase() || "000001";
   return `INV-${year}-${tail}`;

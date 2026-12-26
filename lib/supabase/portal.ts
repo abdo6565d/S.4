@@ -26,9 +26,66 @@ export interface Payment {
   payment_type?: "monthly" | "session";
   session_date?: string | null;
   sessions_count?: number;
+  /** تحديث 8: رقم الفاتورة التسلسلي لكل كورس من قاعدة البيانات.
+   *  الشكل الرسمي Mindivora_Robotics_00004. غايب قبل تشغيل
+   *  portal-update-8.sql. ثابت ما بيتغيرش بالتعديل. */
+  invoice_no?: number | null;
+  /** أول كلمة من اسم الكورس، لقطة محفوظة مع الدفعة (Robotics/Game/…). */
+  invoice_course?: string | null;
 }
 export const paymentTypeLabel = (p?: Payment | null): string =>
   p?.payment_type === "session" ? "بالسيشن" : "شهري";
+/** أول كلمة من اسم الكورس: Game Development → Game. */
+export const courseKeyOf = (course?: string | null): string =>
+  (course || "").trim().split(/\s+/)[0] || "Course";
+/** رقم الفاتورة بشكله الرسمي: Mindivora_Robotics_00004
+ *  (الرقم بيكبر طبيعي بعد 99999، والترقيم لكل كورس لوحده). */
+export function formatInvoiceId(course?: string | null, no?: number | null): string {
+  return no == null ? "" : `Mindivora_${courseKeyOf(course)}_${String(no).padStart(5, "0")}`;
+}
+/** أرقام عربية (٤) وإنجليزية تبقى أرقام عادية — للبحث برقم الفاتورة. */
+export function latinDigitsText(t: string): string {
+  return (t || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)));
+}
+const normInvoiceQuery = (q: string) =>
+  latinDigitsText(q).trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+/**
+ * هل نص البحث بيشير لرقم فاتورة الدفعة دي؟ بيقبل أي كتابة:
+ * Mindivora_Robotics_00004 أو robotics 4 أو 00004 أو ٤.
+ * الرقم لوحده بيطابق الرقم في أي كورس، والشكل الكامل بيحدد الكورس.
+ */
+export function invoiceIdMatches(
+  query: string, course?: string | null, no?: number | null,
+): boolean {
+  const q = normInvoiceQuery(query);
+  if (!q || no == null) return false;
+  const label = normInvoiceQuery(formatInvoiceId(course, no));
+  if (label.includes(q)) return true;
+  // كورس اسمه فيه رقم (3D): «3d 2» لازم تطابق Mindivora_3D_00002
+  const bare = q.replace(/^mindivora/, "");
+  const key = courseKeyOf(course).toLowerCase();
+  if (bare.startsWith(key)) {
+    const rest = bare.slice(key.length);
+    if (/^[0-9]+$/.test(rest)) {
+      return String(no) === rest.replace(/^0+(?=\d)/, "")
+        || String(no).padStart(5, "0").includes(rest);
+    }
+  }
+  const digits = q.replace(/[^0-9]/g, "");
+  const letters = q.replace(/[0-9]/g, "").replace(/^mindivora/, "");
+  if (!digits) return false;
+  const numOk = String(no) === digits.replace(/^0+(?=\d)/, "")
+    || String(no).padStart(5, "0").includes(digits);
+  const courseOk = !letters || courseKeyOf(course).toLowerCase().startsWith(letters);
+  return numOk && courseOk;
+}
+/** هل البحث شكله بحث برقم فاتورة (أرقام، أو Mindivora/كورس + رقم)؟ */
+export function looksLikeInvoiceQuery(query: string): boolean {
+  const q = latinDigitsText(query).trim().toLowerCase();
+  return q.length > 0 && /[0-9]/.test(q)
+    && /^(mindivora[\s\-_]*)?(inv|robotics|game|mobile|web|3d)?[\s\-_#]*[0-9]+$/.test(q);
+}
 export const WEEK_DAYS = ["السبت", "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة"];
 export function currentMonth(): string {
   const d = new Date();
