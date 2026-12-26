@@ -81,7 +81,7 @@ function TableHead({ title, query, setQuery, placeholder, addLabel, onAdd }: {
 }
 
 export default function PortalManager(
-  { section = "operations" }: { section?: "overview" | "operations" | "teachers" | "activity" },
+  { section = "operations" }: { section?: "overview" | "operations" | "teachers" | "activity" | "payments" },
 ) {
   const [students, setStudents] = useState<Profile[]>([]);
   const [teachers, setTeachers] = useState<Profile[]>([]);
@@ -122,7 +122,7 @@ export default function PortalManager(
     teacher_id: "",
   });
   const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
-  const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "", payment_status: "partial" as "full" | "partial", amount_paid: "", amount_total: "1400", show_payment: true });
+  const [enrollForm, setEnrollForm] = useState({ student_id: "", group_id: "" });
   const [payForm, setPayForm] = useState({ id: "", enrollment_id: "", month: currentMonth(), amount_due: "1400", amount_paid: "", status: "partial" as Payment["status"], note: "", payment_type: "monthly" as "monthly" | "session", session_date: "", sessions_count: "1" });
   const [paymentsMonth, setPaymentsMonth] = useState(currentMonth());
   const [exitTarget, setExitTarget] = useState<Enrollment | null>(null);
@@ -389,11 +389,11 @@ export default function PortalManager(
           supabase/portal-update-6.sql مرة واحدة في SQL Editor. باقي الأقسام شغالة عادي.
         </p>
       )}
-      {missingThisMonth.length > 0 && section === "operations" && (
+      {missingThisMonth.length > 0 && section === "payments" && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 font-bold text-amber-800 ring-1 ring-amber-200">
           🔔 شهر جديد ({monthLabel}): لسه ما اتسجلش دفع الشهر ده لـ{" "}
           {missingThisMonth.map((e) => `${e.profiles?.name || studentName(e.student_id)} (${e.portal_groups?.name})`).join("، ")}.
-          سجل دفعهم من زرار «تسجيل دفع شهر» تحت.
+          سجل دفعهم من زرار «💰 إضافة دفعة» تحت.
         </p>
       )}
 
@@ -963,20 +963,20 @@ export default function PortalManager(
           </table>
         </div>
         <p className="mt-3 text-sm font-medium text-navy-700/75">
-          الطالب اللي يدخل جروب جديد بيبقى له اشتراك ودفع منفصل للجروب ده، وبيبان هنا في نفس الصف.
+          الطالب اللي يدخل جروب جديد بيبان هنا في نفس الصف، والدفع بتاعه بيتسجل من قسم «الاشتراكات والدفع».
         </p>
       </section>
 
-      {/* ---------- الاشتراكات والدفع: عرض شهري واضح ---------- */}
+      </>)}
+
+      {section === "payments" && (<>
+      {/* ---------- الاشتراكات والدفع: صفحة مستقلة ---------- */}
       <section className={cardCls}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold text-navy-900">🧾 الاشتراكات والدفع</h2>
           <div className="flex flex-wrap items-center gap-2">
             <input type="month" className={`${inputCls} !w-auto !rounded-full !py-2`}
               value={paymentsMonth} onChange={(e) => setPaymentsMonth(e.target.value || currentMonth())} />
-            <button type="button" className={ghostCls} onClick={() => setModal("enroll")}>
-              ➕ اشتراك في جروب تاني
-            </button>
             <button type="button" className={btnCls}
               onClick={() => {
                 setPayForm({ id: "", enrollment_id: "", month: paymentsMonth, amount_due: "1400", amount_paid: "", status: "partial", note: "", payment_type: "monthly", session_date: "", sessions_count: "1" });
@@ -1111,13 +1111,15 @@ export default function PortalManager(
                 </table>
               </div>
               <p className="mt-3 text-sm font-medium text-navy-700/75">
-                إظهار الدفع للطالب من صف الطالب فوق، وسجل كل الشهور في «📜 نشاط الطلاب».
+                إظهار الدفع للطالب من صف الطالب في «الطلاب والجروبات»، وسجل كل الشهور في «📜 نشاط الطلاب».
               </p>
             </>
           );
         })()}
       </section>
+      </>)}
 
+      {section === "operations" && (<>
       {/* ---------- سجل اللي خرجوا من الجروبات ---------- */}
       {endedEnrollments.length > 0 && (
         <section className={cardCls}>
@@ -1442,10 +1444,10 @@ export default function PortalManager(
         </Modal>
       )}
 
-      {/* ---------- مودال الاشتراك في جروب تاني ---------- */}
+      {/* ---------- مودال إضافة طالب لجروب تاني (من غير دفع) ---------- */}
       {modal === "enroll" && (
-        <Modal title="🧾 اشتراك طالب في جروب / كورس تاني"
-          hint="بيتضاف بنفس حسابه وباسورده من غير حساب جديد، وله اشتراك ودفع منفصل للجروب ده."
+        <Modal title="➕ إضافة طالب لجروب / كورس تاني"
+          hint="بيتضاف للجروب بنفس حسابه وباسورده من غير حساب جديد. الدفع بيتسجل لوحده من قسم «الاشتراكات والدفع»."
           onClose={() => setModal(null)}>
           <div className="grid gap-3 sm:grid-cols-2">
             <select className={inputCls} value={enrollForm.student_id}
@@ -1458,21 +1460,7 @@ export default function PortalManager(
               <option value="">اختار الجروب</option>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name} — {g.course}</option>)}
             </select>
-            <select className={inputCls} value={enrollForm.payment_status}
-              onChange={(e) => setEnrollForm({ ...enrollForm, payment_status: e.target.value as "full" | "partial" })}>
-              <option value="partial">دفع جزئي</option>
-              <option value="full">دفع كامل</option>
-            </select>
-            <input className={inputCls} type="number" placeholder="مدفوع الشهر ده (ج.م)" value={enrollForm.amount_paid}
-              onChange={(e) => setEnrollForm({ ...enrollForm, amount_paid: e.target.value })} />
-            <input className={inputCls} type="number" placeholder="مستحق الشهر ده (ج.م)" value={enrollForm.amount_total}
-              onChange={(e) => setEnrollForm({ ...enrollForm, amount_total: e.target.value })} />
-            <label className="flex items-center gap-2 font-bold text-navy-800">
-              <input type="checkbox" checked={enrollForm.show_payment}
-                onChange={(e) => setEnrollForm({ ...enrollForm, show_payment: e.target.checked })} />
-              إظهار الدفع للطالب
-            </label>
-          </div>
+            </div>
           {error && <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 font-semibold text-red-700">{error}</p>}
           <div className="mt-5 flex gap-2">
             <button type="button" className={`${btnCls} flex-1`}
@@ -1481,43 +1469,24 @@ export default function PortalManager(
                 const ok = await act(async () => {
                   const existing = enrollments.find((x) => x.student_id === enrollForm.student_id && x.group_id === enrollForm.group_id);
                   if (existing && isActiveEnrollment(existing)) {
-                    throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. عدّل دفع الشهر من زرار تسجيل / تعديل دفع شهر.");
+                    throw new Error("الطالب ده مشترك في الجروب ده أصلًا، فمش هيتسجل تاني. الدفع بيتسجل من قسم الاشتراكات والدفع.");
                   }
                   if (existing) {
-                    // كان خرج من الجروب قبل كده: نفس الاشتراك بيتنشط والسجل بيكمل.
+                    // كان خرج من الجروب قبل كده: نفس الاشتراك بيتنشط والسجل بيكمل، من غير أي دفع.
                     await reactivateEnrollment(existing.id, {
-                      payment_status: enrollForm.payment_status,
-                      amount_paid: Number(enrollForm.amount_paid) || 0,
-                      amount_total: Number(enrollForm.amount_total) || 0,
-                      show_payment: enrollForm.show_payment,
-                    });
-                    await savePayment({
-                      enrollment_id: existing.id, student_id: enrollForm.student_id, month,
-                      amount_due: Number(enrollForm.amount_total) || 0,
-                      amount_paid: Number(enrollForm.amount_paid) || 0,
-                      status: enrollForm.payment_status,
+                      payment_status: existing.payment_status, amount_paid: existing.amount_paid,
+                      amount_total: existing.amount_total, show_payment: existing.show_payment,
                     });
                     return;
                   }
-                  const enrollmentId = await createEnrollment({
+                  await createEnrollment({
                     student_id: enrollForm.student_id, group_id: enrollForm.group_id,
-                    payment_status: enrollForm.payment_status,
-                    amount_paid: Number(enrollForm.amount_paid) || 0,
-                    amount_total: Number(enrollForm.amount_total) || 0,
-                    show_payment: enrollForm.show_payment,
+                    payment_status: "partial", amount_paid: 0, amount_total: 0, show_payment: true,
                   });
-                  if (enrollmentId) {
-                    await savePayment({
-                      enrollment_id: enrollmentId, student_id: enrollForm.student_id, month,
-                      amount_due: Number(enrollForm.amount_total) || 0,
-                      amount_paid: Number(enrollForm.amount_paid) || 0,
-                      status: enrollForm.payment_status,
-                    });
-                  }
-                }, "اتسجل الاشتراك ودفع الشهر ✅");
+                }, "اتضاف الطالب للجروب ✅ سجل الدفع من قسم الاشتراكات والدفع");
                 if (ok) setModal(null);
               })()}>
-              💾 ضيف الطالب للجروب وسجل دفع الشهر
+              💾 ضيف الطالب للجروب
             </button>
             <button type="button" className={ghostCls} onClick={() => setModal(null)}>إلغاء</button>
           </div>

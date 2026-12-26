@@ -1,7 +1,7 @@
 "use client";
 /**
  * داشبورد الأدمن — Sidebar بفئات: وارد (الحجوزات)، الموقع (مشاريع
- * طلابنا)، التشغيل (نظرة عامة، الطلاب والجروبات والاشتراكات، المدرسين).
+ * طلابنا)، التشغيل (نظرة عامة، الطلاب والجروبات، الاشتراكات والدفع، المدرسين، نشاط الطلاب).
  * الحضور ورسائل الطلاب عند المدرس في بورتاله، مش هنا.
  *
  * وضعين للدخول:
@@ -48,7 +48,7 @@ export default function AdminBookingsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("الكل");
   const [courseFilter, setCourseFilter] = useState("الكل");
-  const [tab, setTab] = useState<"overview" | "bookings" | "projects" | "operations" | "teachers" | "activity">("overview");
+  const [tab, setTab] = useState<"overview" | "bookings" | "projects" | "operations" | "teachers" | "activity" | "payments">("overview");
 
   const load = useCallback(async (tok: string) => {
     setState("loading"); setError("");
@@ -186,7 +186,8 @@ export default function AdminBookingsPage() {
     overview: "📊 نظرة عامة",
     bookings: "📋 الحجوزات",
     projects: "🏆 مشاريع طلابنا",
-    operations: "🎓 الطلاب والجروبات والاشتراكات",
+    operations: "🎓 الطلاب والجروبات",
+    payments: "🧾 الاشتراكات والدفع",
     teachers: "👨‍🏫 المدرسين",
     activity: "📜 نشاط الطلاب",
   };
@@ -223,6 +224,7 @@ export default function AdminBookingsPage() {
                 {navItem("overview", "📊 نظرة عامة")}
                 {navItem("operations", "🎓 الطلاب والجروبات")}
                 {navItem("teachers", "👨‍🏫 المدرسين")}
+                {navItem("payments", "🧾 الاشتراكات والدفع")}
                 {navItem("activity", "📜 نشاط الطلاب")}
               </div>
               <div className="min-w-max lg:min-w-0">
@@ -326,7 +328,7 @@ export default function AdminBookingsPage() {
         </>
       ) : tab === "projects" ? (
         <div className="mt-6"><StudentProjectsManager /></div>
-      ) : tab === "operations" || tab === "teachers" || tab === "activity" ? (
+      ) : tab === "operations" || tab === "teachers" || tab === "activity" || tab === "payments" ? (
         supabaseMode ? <PortalManager section={tab} /> : (
           <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
             قسم التشغيل والمدرسين محتاج Supabase متظبط ومسجل دخولك بحساب الأدمن.
