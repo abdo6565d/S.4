@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApp } from "@/components/providers/AppProviders";
 import { useStore } from "@/lib/services/content";
-import { submitBooking, type BookingData } from "@/lib/booking/submit";
+import { submitBooking, submitIncompleteLead, normalizeEgyptianPhone, type BookingData } from "@/lib/booking/submit";
 import { formatPrice } from "@/data/pricing";
 import { PriceLabel } from "@/components/ui/Price";
 import type { AvailabilitySlot } from "@/lib/types";
@@ -59,6 +59,47 @@ export default function BookingForm() {
   const setSlot = (i: number, k: keyof AvailabilitySlot, v: string) =>
     setSlots((s) => s.map((slot, j) => (j === i ? { ...slot, [k]: v } : slot)));
 
+  /* محاولة حجز لم تكتمل: لو كتب اسم الطالب وولي الأمر ورقم تليفون مصري
+     صالح وبعدين وقف 75 ثانية أو ساب الصفحة، بنبعت الرقم لعبد الرحمن
+     (مرة واحدة لكل رقم في اليوم) عشان يكلمهم بنفسه. */
+  const leadSentRef = useRef(false);
+  const completedRef = useRef(false);
+  const leadDataRef = useRef<BookingData | null>(null);
+  leadDataRef.current = {
+    studentName: studentName.trim(),
+    parentName: parentName.trim(),
+    phone: phone.trim(),
+    studentAge: Number(age) || 0,
+    courseTitle: course?.title ?? courseSlug,
+    levelTitle,
+    bookingType: type,
+    priceLabel: type === "trial" ? "مجاني (سيشن تجريبية)" : formatPrice(store.settings, lang),
+    availability: slots.filter((s) => s.day && s.from && s.to),
+    notes,
+    timezone,
+  };
+  const leadEligible =
+    studentName.trim().length >= 2 &&
+    parentName.trim().length >= 2 &&
+    normalizeEgyptianPhone(phone) !== "";
+
+  useEffect(() => {
+    if (!leadEligible || leadSentRef.current || completedRef.current) return;
+    const sendLead = () => {
+      if (leadSentRef.current || completedRef.current || !leadDataRef.current) return;
+      if (submitIncompleteLead(leadDataRef.current)) leadSentRef.current = true;
+    };
+    const timer = setTimeout(sendLead, 75_000);
+    const onHide = () => { if (document.visibilityState === "hidden") sendLead(); };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", sendLead);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", sendLead);
+    };
+  }, [leadEligible, studentName, parentName, phone, age, courseSlug, level, type, notes, slots]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const cleanSlots = slots.filter((s) => s.day && s.from && s.to);
@@ -81,6 +122,7 @@ export default function BookingForm() {
     };
     try {
       await submitBooking(data);
+      completedRef.current = true;
       setState("done");
     } catch {
       setState("error");

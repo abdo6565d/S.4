@@ -62,7 +62,7 @@ function submitBooking_(d) {
     d.price || "",
     d.availability || "",
     d.notes || "",
-    "جديد",
+    d.type === "incomplete-lead" ? "حجز لم يكتمل" : "جديد",
     d.timezone || "",
   ]);
   sendNotification_(d);
@@ -71,9 +71,14 @@ function submitBooking_(d) {
 
 function sendNotification_(d) {
   if (!NOTIFICATION_EMAIL || NOTIFICATION_EMAIL.indexOf("CHANGE_ME") === 0) return;
-  var subject = "🔔 حجز جديد في Mindivora: " + (d.studentName || "") + " — " + (d.course || "");
+  var incomplete = d.type === "incomplete-lead";
+  var subject = incomplete
+    ? "⚠️ محاولة حجز لم تكتمل في Mindivora — كلمهم على " + (d.phone || "")
+    : "🔔 حجز جديد في Mindivora: " + (d.studentName || "") + " — " + (d.course || "");
   var body = [
-    "وصل حجز جديد من الموقع:",
+    incomplete
+      ? "في زائر بدأ الحجز وكتب بياناته لكن ما كملش. كلمه على رقم التليفون اللي تحت:"
+      : "وصل حجز جديد من الموقع:",
     "",
     "اسم الطالب: " + (d.studentName || "-") + " (" + (d.studentAge || "-") + " سنة)",
     "الكورس: " + (d.course || "-") + " — " + (d.level || "-"),

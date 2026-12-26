@@ -112,6 +112,121 @@ export async function submitBooking(d: BookingData): Promise<void> {
   if (results.every((r) => r.status === "rejected")) {
     throw new Error("booking-submit-failed");
   }
+  markBookingCompleted(d.phone);
+}
+
+/* ---------- محاولات الحجز غير المكتملة (lead capture) ---------- */
+
+export const INCOMPLETE_STATUS = "حجز لم يكتمل";
+export const INCOMPLETE_MARKER = "⚠️ محاولة حجز لم تكتمل";
+const LEAD_KEY_PREFIX = "mindivora-incomplete-lead:";
+const DONE_KEY_PREFIX = "mindivora-booking-completed:";
+
+/** تطبيع رقم مصري: أرقام عربية/مسافات/+20 كلها تبقى 01xxxxxxxxx، أو "" لو مش صالح. */
+export function normalizeEgyptianPhone(raw: string): string {
+  let digits = (raw || "")
+    .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+    .replace(/[^0-9+]/g, "");
+  if (digits.startsWith("+20")) digits = "0" + digits.slice(3);
+  else if (digits.startsWith("0020")) digits = "0" + digits.slice(4);
+  else if (digits.startsWith("20") && digits.length === 12) digits = "0" + digits.slice(2);
+  return /^01[0125]\d{8}$/.test(digits) ? digits : "";
+}
+
+const dayKey = () => new Date().toISOString().slice(0, 10);
+
+export function markBookingCompleted(phone: string) {
+  const normalized = normalizeEgyptianPhone(phone);
+  if (!normalized) return;
+  try { localStorage.setItem(DONE_KEY_PREFIX + normalized + ":" + dayKey(), "1"); } catch { /* ignore */ }
+}
+
+function alreadyHandled(phone: string): boolean {
+  try {
+    return Boolean(
+      localStorage.getItem(LEAD_KEY_PREFIX + phone + ":" + dayKey()) ||
+      localStorage.getItem(DONE_KEY_PREFIX + phone + ":" + dayKey()),
+    );
+  } catch { return false; }
+}
+
+/**
+ * إرسال محاولة حجز لم تكتمل: إيميل لعبد الرحمن برقم التليفون عشان يكلمهم،
+ * وصف في الشيت وSupabase بحالة «حجز لم يكتمل» يظهر في الأدمن.
+ * مرة واحدة بس لكل رقم في اليوم، ومش بيتبعت لو الحجز اكتمل.
+ */
+export function submitIncompleteLead(d: BookingData): boolean {
+  const phone = normalizeEgyptianPhone(d.phone);
+  if (!phone || d.studentName.trim().length < 2 || d.parentName.trim().length < 2) return false;
+  if (alreadyHandled(phone)) return false;
+  try { localStorage.setItem(LEAD_KEY_PREFIX + phone + ":" + dayKey(), "1"); } catch { /* ignore */ }
+
+  const record: BookingRecord = {
+    ...toRecord({ ...d, phone }),
+    id: `lead-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    level: `${INCOMPLETE_MARKER} — ${d.bookingType === "trial" ? "سيشن تجريبية مجانية" : d.levelTitle || "حجز مستوى"}`,
+    notes: `${INCOMPLETE_MARKER}: الزائر بدأ الحجز وكتب بياناته لكن ما كملش. كلمه على ${phone}.` +
+      (d.notes ? ` ملاحظاته: ${d.notes}` : ""),
+    status: INCOMPLETE_STATUS,
+  };
+
+  if (!isSheetConfigured() && !isSupabaseConfigured()) {
+    saveLocal([record, ...loadLocal()]);
+    return true;
+  }
+  if (isSheetConfigured()) {
+    // نفس خط الحجوزات عشان الإيميل يوصل؛ type/status/notes بيخلوا
+    // المحاولة واضحة في الإيميل والشيت حتى قبل تحديث كود Apps Script.
+    void fetch(siteConfig.GOOGLE_SHEET_ENDPOINT.trim(), {
+      method: "POST",
+      mode: "no-cors",
+      keepalive: true,
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "submit",
+        type: "incomplete-lead",
+        subject: `⚠️ محاولة حجز لم تكتمل في Mindivora — كلمهم على ${phone}`,
+        ...record,
+        timezone: d.timezone,
+      }),
+    }).catch(() => undefined);
+  }
+  if (isSupabaseConfigured()) {
+    // محاولتين بنفس الـid: الأولى بالحالة الجديدة «حجز لم يكتمل» (بعد تشغيل
+    // ملف SQL الاختياري)، والتانية بالحالة «جديد» + علامة في الملاحظات
+    // (تشتغل فورًا من غير أي خطوة). اللي تنجح الأول تكسب، والتانية بتترفض
+    // لتكرار الـid أو قيد الحالة، فمفيش صف مكرر.
+    const row = (status: string) => ({
+      id: record.id,
+      submitted_at: record.submittedAt,
+      student_name: record.studentName,
+      student_age: Number(record.studentAge) || 0,
+      course: record.course,
+      level: record.level,
+      parent_name: record.parentName,
+      phone: record.phone,
+      region: record.region,
+      price: record.price,
+      availability: record.availability,
+      notes: record.notes,
+      timezone: d.timezone,
+      status,
+    });
+    for (const status of [INCOMPLETE_STATUS, "جديد"]) {
+      void fetch(`${siteConfig.SUPABASE_URL.trim()}/rest/v1/bookings`, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/json",
+          apikey: siteConfig.SUPABASE_ANON_KEY.trim(),
+          Authorization: `Bearer ${siteConfig.SUPABASE_ANON_KEY.trim()}`,
+          Prefer: "return=minimal",
+        },
+        body: JSON.stringify(row(status)),
+      }).catch(() => undefined);
+    }
+  }
+  return true;
 }
 
 /**

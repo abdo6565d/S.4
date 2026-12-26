@@ -21,9 +21,14 @@ import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
 import PortalManager from "@/components/admin/PortalManager";
 
 const TOKEN_KEY = "mindforge-admin-token";
-const STATUSES = ["جديد", "تم التواصل", "مؤكد", "ملغي"];
+const STATUSES = ["جديد", "حجز لم يكتمل", "تم التواصل", "مؤكد", "ملغي"];
+const INCOMPLETE_MARKER = "محاولة حجز لم تكتمل";
+const isIncomplete = (b: BookingRecord) =>
+  b.status === "حجز لم يكتمل" || b.notes.includes(INCOMPLETE_MARKER) || b.level.includes(INCOMPLETE_MARKER);
+const displayStatus = (b: BookingRecord) => (isIncomplete(b) && b.status === "جديد" ? "حجز لم يكتمل" : b.status);
 const STATUS_CLS: Record<string, string> = {
   "جديد": "bg-brand-50 text-brand-600 ring-brand-100",
+  "حجز لم يكتمل": "bg-amber-100 text-amber-900 ring-amber-300",
   "تم التواصل": "bg-amber-50 text-amber-700 ring-amber-200",
   "مؤكد": "bg-emerald-50 text-emerald-700 ring-emerald-200",
   "ملغي": "bg-red-50 text-red-600 ring-red-200",
@@ -119,10 +124,11 @@ export default function AdminBookingsPage() {
 
   const courses = useMemo(() => ["الكل", ...Array.from(new Set(bookings.map((b) => b.course)))], [bookings]);
   const visible = bookings.filter((b) =>
-    (statusFilter === "الكل" || b.status === statusFilter) &&
+    (statusFilter === "الكل" || displayStatus(b) === statusFilter) &&
     (courseFilter === "الكل" || b.course === courseFilter) &&
     (`${b.studentName} ${b.parentName} ${b.phone}`.includes(query.trim())));
-  const newCount = bookings.filter((b) => b.status === "جديد").length;
+  const newCount = bookings.filter((b) => b.status === "جديد" && !isIncomplete(b)).length;
+  const incompleteCount = bookings.filter((b) => isIncomplete(b) && b.status !== "تم التواصل" && b.status !== "ملغي").length;
 
   async function changeStatus(id: string, status: string) {
     setBookings((list) => list.map((b) => (b.id === id ? { ...b, status } : b)));
@@ -219,7 +225,7 @@ export default function AdminBookingsPage() {
               </div>
               <div className="min-w-max lg:min-w-0">
                 {navCategory("📥 وارد")}
-                {navItem("bookings", "📋 الحجوزات", newCount)}
+                {navItem("bookings", "📋 الحجوزات", newCount + incompleteCount)}
               </div>
               <div className="min-w-max lg:min-w-0">
                 {navCategory("🌐 الموقع")}
@@ -273,7 +279,7 @@ export default function AdminBookingsPage() {
 
       {tab === "overview" ? (
         <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-[1.6rem] bg-white p-5 shadow ring-1 ring-navy-100/70">
               <p className="text-3xl">📋</p>
               <p className="mt-2 text-3xl font-extrabold text-navy-900">{newCount}</p>
@@ -292,6 +298,15 @@ export default function AdminBookingsPage() {
                 و{bookings.filter((b) => b.status === "تم التواصل").length} تم التواصل معاهم
               </p>
             </div>
+            <button onClick={() => { setStatusFilter("حجز لم يكتمل"); setTab("bookings"); }}
+              className="rounded-[1.6rem] bg-amber-50 p-5 text-start ring-1 ring-amber-300 transition hover:bg-amber-100">
+              <p className="text-3xl">⚠️</p>
+              <p className="mt-2 text-3xl font-extrabold text-amber-900">{incompleteCount}</p>
+              <p className="font-extrabold text-amber-900">حجز لم يكتمل</p>
+              <p className="mt-0.5 text-sm font-medium text-amber-800/80">
+                {incompleteCount > 0 ? "بدأوا الحجز ووقفوا — كلمهم على أرقامهم" : "ما فيش محاولات حجز ناقصة"}
+              </p>
+            </button>
             <button onClick={() => setTab("bookings")}
               className="rounded-[1.6rem] bg-brand-500 p-5 text-start shadow-glow transition hover:bg-brand-600">
               <p className="text-3xl">📥</p>
@@ -346,15 +361,20 @@ export default function AdminBookingsPage() {
 
       <div className="mt-6 space-y-4">
         {visible.map((b) => (
-          <article key={b.id} className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-navy-100/70 sm:p-6">
+          <article key={b.id} className={`rounded-3xl p-5 shadow-sm ring-1 sm:p-6 ${isIncomplete(b) ? "bg-amber-50/70 ring-amber-300" : "bg-white ring-navy-100/70"}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-extrabold text-navy-900">{b.studentName} <span className="text-base font-bold text-navy-700/70">({b.studentAge} سنة)</span></h2>
-                <p className="mt-1 font-semibold text-navy-800">📚 {b.course} — {b.level} · 🏷 {b.price}</p>
+                <p className="mt-1 font-semibold text-navy-800">📚 {b.course} — {b.level.replace(/^⚠️ محاولة حجز لم تكتمل — /, "")} · 🏷 {b.price}</p>
+                {isIncomplete(b) && (
+                  <p className="mt-2 inline-block rounded-full bg-amber-200 px-3 py-1 text-sm font-extrabold text-amber-900">
+                    ⚠️ حجز لم يكتمل — بدأ الحجز ووقف، كلمه على رقمه
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2">
-                <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${STATUS_CLS[b.status] ?? STATUS_CLS["جديد"]}`}>{b.status}</span>
-                <select value={b.status} onChange={(e) => void changeStatus(b.id, e.target.value)}
+                <span className={`rounded-full px-3 py-1 text-sm font-extrabold ring-1 ${STATUS_CLS[displayStatus(b)] ?? STATUS_CLS["جديد"]}`}>{displayStatus(b)}</span>
+                <select value={displayStatus(b)} onChange={(e) => void changeStatus(b.id, e.target.value)}
                   className="rounded-xl border border-navy-100 bg-white px-3 py-2 text-sm font-bold outline-none" aria-label="تغيير الحالة">
                   {STATUSES.map((s) => <option key={s}>{s}</option>)}
                 </select>

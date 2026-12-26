@@ -64,7 +64,7 @@ export async function insertBooking(record: BookingRecord, timezone: string): Pr
     availability: record.availability,
     notes: record.notes,
     timezone,
-    status: "جديد",
+    status: record.status || "جديد",
   });
   if (error) throw error;
 }
