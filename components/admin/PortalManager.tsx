@@ -206,7 +206,9 @@ export default function PortalManager(
       setNotice("");
       const raw = e instanceof Error ? e.message
         : (e as { message?: string })?.message ?? "";
-      setError(/expenses|teacher_rate/i.test(raw)
+      setError(/salary_no_seq|sequence/i.test(raw)
+        ? "صلاحية ترقيم فاتورة المرتب ناقصة في Supabase. حدّث الصفحة وجرب تاني، ولو استمرت شغل ملف supabase/fix-expenses-admin.sql مرة واحدة."
+        : /expenses|teacher_rate/i.test(raw)
         ? "النفقات والمرتبات محتاجة ملف supabase/portal-update-9.sql يتشغل مرة واحدة في SQL Editor، وبعدين جرب تاني."
         : /ended_month|end_reason|enrollment_events|status.*enrollments|column.*status/i.test(raw)
         ? "إخراج الطالب من الجروب محتاج ملف supabase/portal-update-6.sql يتشغل مرة واحدة في SQL Editor، وبعدين جرب تاني."

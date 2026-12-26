@@ -118,6 +118,7 @@ create policy "expenses_admin_all" on public.expenses
 
 revoke all on public.expenses from anon;
 grant select, insert, update, delete on public.expenses to authenticated;
+grant usage, select on sequence public.salary_no_seq to authenticated;
 grant all on public.expenses to service_role;
 grant execute on function public.is_admin() to anon, authenticated;
 

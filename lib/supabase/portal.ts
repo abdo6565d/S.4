@@ -390,10 +390,32 @@ export async function saveExpense(input: {
     category: "عام", note: "", kind: "expense" as const,
     teacher_id: null, salary_month: null, sessions_count: 0, rate: 0, ...rest,
   };
-  const { error } = id
-    ? await sb().from("expenses").update(payload).eq("id", id)
-    : await sb().from("expenses").insert(payload);
-  if (error) throw error;
+  if (id) {
+    const { error } = await sb().from("expenses").update(payload).eq("id", id);
+    if (error) throw error;
+    return;
+  }
+  if (payload.kind !== "salary") {
+    const { error } = await sb().from("expenses").insert(payload);
+    if (error) throw error;
+    return;
+  }
+  // رقم فاتورة المرتب: بنحسبه هنا (أكبر رقم موجود + 1) بدل ما نسيب
+  // تريجر قاعدة البيانات يستخدم salary_no_seq، لأن صلاحية الـsequence
+  // مش ممنوحة للمستخدم المسجل فالحفظ كان بيترفض بـpermission denied
+  // وبيظهر كأنه مش أدمن. لو الرقم اتاخد في نفس اللحظة بنعيد المحاولة.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data, error: readError } = await sb().from("expenses")
+      .select("salary_no").not("salary_no", "is", null)
+      .order("salary_no", { ascending: false }).limit(1);
+    if (readError) throw readError;
+    const nextNo = (Number(data?.[0]?.salary_no) || 0) + 1;
+    const { error } = await sb().from("expenses")
+      .insert({ ...payload, salary_no: nextNo });
+    if (!error) return;
+    if (!/duplicate|unique/i.test(error.message)) throw error;
+  }
+  throw new Error("salary_no conflict, try again");
 }
 export async function deleteExpense(id: string) {
   const { error } = await sb().from("expenses").delete().eq("id", id);
