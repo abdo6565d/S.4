@@ -20,6 +20,7 @@ import {
   type Profile, type PortalGroup, type Enrollment, type EnrollmentEvent, type AttendanceRow,
   type Payment, type ScheduleSlot,
 } from "@/lib/supabase/portal";
+import { downloadInvoicePdf, downloadInvoicePng, type InvoiceData } from "@/lib/invoice";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-3.5 py-2.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -204,6 +205,54 @@ export default function PortalManager(
   };
 
   const studentName = (id: string) => students.find((s) => s.id === id)?.name || "طالب";
+  /** فاتورة الدفعة: بياناتها من سجل الدفعة نفسه، جاهزة للتنزيل أي وقت. */
+  const invoiceFor = (pay: Payment): InvoiceData => {
+    const enr = enrollments.find((e) => e.id === pay.enrollment_id);
+    const st = students.find((s) => s.id === pay.student_id);
+    const isFirst = !payments.some((x) => x.enrollment_id === pay.enrollment_id
+      && x.id !== pay.id && x.created_at < pay.created_at);
+    const course = enr?.portal_groups?.course ?? "";
+    const level = enr?.portal_groups?.level ?? "";
+    return {
+      paymentId: pay.id, createdAt: pay.created_at,
+      studentName: enr?.profiles?.name || st?.name || studentName(pay.student_id),
+      studentEmail: enr?.profiles?.email || st?.email || "",
+      groupName: enr?.portal_groups?.name ?? "",
+      course, level,
+      service: pay.payment_type === "session"
+        ? `دفع بالسيشن${pay.sessions_count ? ` — ${pay.sessions_count} سيشن` : ""}${pay.session_date ? ` (${pay.session_date})` : ""} — ${course} ${level}`.trim()
+        : `${isFirst ? "اشتراك كورس جديد" : "اشتراك شهري"} — ${course} ${level}`.trim(),
+      paymentType: pay.payment_type === "session" ? "بالسيشن 🎟️" : "اشتراك شهري 🗓️",
+      month: pay.month,
+      amountDue: Number(pay.amount_due || 0), amountPaid: Number(pay.amount_paid || 0),
+      status: pay.status, note: pay.note ?? "",
+    };
+  };
+  const [invoiceBusy, setInvoiceBusy] = useState("");
+  const grabInvoice = async (pay: Payment, kind: "pdf" | "png") => {
+    setInvoiceBusy(`${pay.id}-${kind}`);
+    try {
+      if (kind === "pdf") await downloadInvoicePdf(invoiceFor(pay));
+      else await downloadInvoicePng(invoiceFor(pay));
+      setNotice("نزلت الفاتورة ✅"); setError("");
+    } catch {
+      setError("ما قدرتش أعمل الفاتورة، جرب تاني.");
+    } finally { setInvoiceBusy(""); }
+  };
+  const invoiceBtns = (pay: Payment) => (
+    <>
+      <button type="button" className={smallCls} disabled={invoiceBusy.startsWith(pay.id)}
+        title="تنزيل فاتورة الدفعة PDF"
+        onClick={() => void grabInvoice(pay, "pdf")}>
+        {invoiceBusy === `${pay.id}-pdf` ? "⏳" : "🧾 إنفويس PDF"}
+      </button>{" "}
+      <button type="button" className={smallCls} disabled={invoiceBusy.startsWith(pay.id)}
+        title="تنزيل فاتورة الدفعة صورة PNG"
+        onClick={() => void grabInvoice(pay, "png")}>
+        {invoiceBusy === `${pay.id}-png` ? "⏳" : "🖼️ PNG"}
+      </button>
+    </>
+  );
   const teacherName = (id?: string | null) => teachers.find((t) => t.id === id)?.name || "";
   const sessionsTaught = useCallback((teacherId: string, from: string, to: string) => {
     const groupOf = new Map(enrollments.map((e) => [e.id, e.group_id]));
@@ -542,6 +591,7 @@ export default function PortalManager(
                                       مدفوع {Number(pay.amount_paid).toLocaleString("ar-EG")} من {Number(pay.amount_due).toLocaleString("ar-EG")} ج.م
                                       {pay.note ? ` · ${pay.note}` : ""}
                                     </span>
+                                    <span className="ms-2">{invoiceBtns(pay)}</span>
                                   </p>
                                 );
                               })}
@@ -939,7 +989,9 @@ export default function PortalManager(
         <p className="mt-1 font-medium text-navy-700/85">
           كل دفعة مربوطة بجروب وكورس معين ونوعها باين: شهري أو بالسيشن،
           كاملة أو جزئية. اختار الشهر وشوف اتدفع إيه فيه لكل طالب وجروب،
-          وضيف أو عدّل أي دفعة بنفسك.
+          وضيف أو عدّل أي دفعة بنفسك. وجنب كل دفعة زرار «🧾 إنفويس» ينزّل
+          فاتورتها PDF أو صورة وقت ما تحب — الفاتورة بتتولد من بيانات الدفعة
+          نفسها، وموجودة كمان جنب كل دفعة في «📜 نشاط الطلاب».
         </p>
         {(() => {
           const viewLabel = new Date(`${paymentsMonth}-01T00:00:00`)
@@ -1023,6 +1075,7 @@ export default function PortalManager(
                           </td>
                           <td className={tdCls}>{payChip(pay.status, pay.amount_paid, pay.amount_due)}</td>
                           <td className={`${tdCls} whitespace-nowrap`}>
+                            {invoiceBtns(pay)}{" "}
                             <button type="button" className={smallCls} onClick={() => openEdit(pay)}>✏️ تعديل</button>{" "}
                             <button type="button" className={`${smallCls} text-red-600`}
                               onClick={() => confirmDelete("الدفعة دي", () => deletePayment(pay.id), "اتمسحت الدفعة")}>🗑️</button>
@@ -1679,6 +1732,7 @@ export default function PortalManager(
                           {pay.payment_type === "session" && pay.sessions_count ? ` · ${pay.sessions_count} سيشن` : ""}
                         </span>
                         {payChip(pay.status, pay.amount_paid, pay.amount_due)}
+                        <span className="ms-2">{invoiceBtns(pay)}</span>
                       </li>
                     );
                   })}
