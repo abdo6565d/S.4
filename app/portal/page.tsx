@@ -21,7 +21,7 @@ import {
 } from "@/lib/supabase/portal";
 import TeacherPortal from "@/components/portal/TeacherPortal";
 import StudentReports from "@/components/portal/StudentReports";
-import { NotificationBell, MessageToast, scrollToPortalMessages } from "@/components/portal/PortalNotifications";
+import { NotificationBell, MessageToast } from "@/components/portal/PortalNotifications";
 
 const inputCls = "w-full rounded-xl border border-navy-100 bg-[#fbfdff] px-4 py-3.5 font-medium outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100";
 const cardCls = "rounded-[1.6rem] bg-white p-6 shadow ring-1 ring-navy-100/70";
@@ -40,6 +40,8 @@ export default function PortalPage() {
   const [accountType, setAccountType] = useState<"student" | "teacher">("student");
   /** العرض الحالي بعد الدخول — الحساب المزدوج يقدر يبدل بينهم. */
   const [view, setView] = useState<"student" | "teacher" | "admin">("student");
+  /** قسم داشبورد الطالب الحالي — كل قسم في عرض لوحده زي الأدمن. */
+  const [section, setSection] = useState<"overview" | "courses" | "attendance" | "reports" | "messages">("overview");
   const [messages, setMessages] = useState<PortalMessage[]>([]);
   const [reports, setReports] = useState<StudentReport[]>([]);
   const knownReportIds = useRef<Set<string> | null>(null);
@@ -172,7 +174,7 @@ export default function PortalPage() {
     }, { threshold: 0.15 });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [profile, view, messages, markMessagesSeen]);
+  }, [profile, view, section, messages, markMessagesSeen]);
 
   useEffect(() => {
     if (!toast) return;
@@ -262,14 +264,21 @@ export default function PortalPage() {
       : messages.filter((m) => m.sender_role === "teacher" &&
           (!lastSeenAt || new Date(m.created_at).getTime() > new Date(lastSeenAt).getTime())).length
     : 0;
-  const openMessages = () => {
-    setToast("");
-    if (view === "student") markMessagesSeen(messages, profile.id);
-    scrollToPortalMessages();
+  const unreadReports = reports.filter((r) => !r.student_read).length;
+  const openSection = (next: typeof section) => {
+    setSection(next); setToast("");
+    if (next === "messages") markMessagesSeen(messages, profile.id);
+    if (next === "reports" && unreadReports > 0) {
+      setReports(reports.map((r) => ({ ...r, student_read: true })));
+      void markMyReportsRead().catch(() => undefined);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
+  const openMessages = () => openSection("messages");
+  const openToast = () => openSection(toast.includes("تقرير") ? "reports" : "messages");
 
   return (
-    <main dir="rtl" className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
+    <main dir="rtl" className={`mx-auto px-4 py-10 sm:px-6 ${view === "student" ? "max-w-6xl" : "max-w-4xl"}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold text-navy-900">
           أهلًا {profile.name || "بيك"} 👋
@@ -278,15 +287,9 @@ export default function PortalPage() {
           <span className="flex items-center gap-2">
             <button type="button"
               className="relative rounded-full bg-brand-500 px-5 py-2.5 font-extrabold text-white transition hover:bg-brand-600"
-              onClick={() => {
-                document.getElementById("portal-reports")?.scrollIntoView({ behavior: "smooth" });
-                if (reports.some((r) => !r.student_read)) {
-                  setReports(reports.map((r) => ({ ...r, student_read: true })));
-                  void markMyReportsRead().catch(() => undefined);
-                }
-              }}>
+              onClick={() => openSection("reports")}>
               📋 تقاريري
-              {reports.filter((r) => !r.student_read).length > 0 && (
+              {unreadReports > 0 && (
                 <span className="absolute -top-2 -start-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-extrabold text-white ring-2 ring-white">
                   {reports.filter((r) => !r.student_read).length}
                 </span>
@@ -335,8 +338,69 @@ export default function PortalPage() {
           </div>
         </div>
       ) : (
-        <>
-          <h2 className="mt-8 text-2xl font-extrabold text-navy-900">📚 كورساتي</h2>
+        <div className="mt-6 flex flex-col gap-5 md:flex-row md:items-start">
+          <aside className="shrink-0 md:sticky md:top-6 md:w-64">
+            <nav aria-label="أقسام بورتال الطالب"
+              className="flex gap-2 overflow-x-auto rounded-[1.6rem] bg-navy-900 p-3 shadow md:flex-col md:overflow-visible">
+              {([
+                { key: "overview", label: "📊 نظرة عامة", badge: 0 },
+                { key: "courses", label: "📚 كورساتي", badge: 0 },
+                ...(profile.show_attendance ? [{ key: "attendance" as const, label: "✅ الحضور والغياب", badge: 0 }] : []),
+                { key: "reports", label: "📋 تقاريري", badge: unreadReports },
+                { key: "messages", label: "✉️ رسائل إلى المدرس", badge: unreadCount },
+              ] as const).map((item) => (
+                <button key={item.key} type="button" onClick={() => openSection(item.key)}
+                  className={`relative flex shrink-0 items-center justify-between gap-3 whitespace-nowrap rounded-2xl px-4 py-3 text-start font-extrabold transition md:w-full ${
+                    section === item.key ? "bg-brand-500 text-white shadow-glow" : "text-white/85 hover:bg-white/10 hover:text-white"}`}>
+                  <span>{item.label}</span>
+                  {item.badge > 0 && (
+                    <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-extrabold text-white ring-2 ring-navy-900">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          </aside>
+          <div className="min-w-0 flex-1">
+          {section === "overview" && (
+            <>
+              <h2 className="text-2xl font-extrabold text-navy-900">📊 نظرة عامة</h2>
+              <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {[
+                  { label: "كورسات شغالة", value: activeEnrollments.length, go: "courses" as const },
+                  { label: "حضور من جلساتك", value: attendance.length ? `${presentCount}/${attendance.length}` : "—", go: (profile.show_attendance ? "attendance" : "courses") as typeof section },
+                  { label: "تقارير تقدم", value: reports.length, go: "reports" as const },
+                  { label: "رسائل جديدة", value: unreadCount, go: "messages" as const },
+                ].map((stat) => (
+                  <button key={stat.label} type="button" onClick={() => openSection(stat.go)}
+                    className={`${cardCls} text-start transition hover:ring-brand-400`}>
+                    <p className="text-3xl font-extrabold text-navy-900">{stat.value}</p>
+                    <p className="mt-1 font-bold text-navy-700/80">{stat.label}</p>
+                  </button>
+                ))}
+              </div>
+              <div className={`${cardCls} mt-4`}>
+                <p className="text-lg font-extrabold text-navy-900">📚 كورساتك الشغالة</p>
+                {activeEnrollments.length === 0
+                  ? <p className="mt-2 font-medium text-navy-700/85">لسه ما فيش كورسات شغالة على حسابك. كلم الإدارة لو ده غلط.</p>
+                  : <ul className="mt-3 space-y-2">
+                      {activeEnrollments.map((e) => (
+                        <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#fbfdff] px-4 py-3 ring-1 ring-navy-100/70">
+                          <span className="font-extrabold text-navy-900">{e.portal_groups?.course} · {e.portal_groups?.level}</span>
+                          <span className="font-bold text-navy-700/80">جروب {e.portal_groups?.name}</span>
+                        </li>
+                      ))}
+                    </ul>}
+                <button type="button" onClick={() => openSection("courses")}
+                  className="mt-4 rounded-full bg-brand-500 px-6 py-3 font-extrabold text-white transition hover:bg-brand-600">
+                  شوف تفاصيل كورساتك
+                </button>
+              </div>
+            </>
+          )}
+          {section === "courses" && (<>
+          <h2 className="text-2xl font-extrabold text-navy-900">📚 كورساتي</h2>
           {activeEnrollments.length === 0 && (
             <p className="mt-3 font-medium text-navy-700/85">لسه ما فيش كورسات شغالة على حسابك. كلم الإدارة لو ده غلط.</p>
           )}
@@ -367,6 +431,13 @@ export default function PortalPage() {
                         <dd className="font-bold">{formatTime(slot.time)}</dd>
                       </div>
                     ))}
+                    {g?.session_link && (
+                      <div className="flex justify-between">
+                        <dt className="text-navy-700/70">لينك السيشن</dt>
+                        <dd><a href={g.session_link} target="_blank" rel="noreferrer"
+                          className="font-extrabold text-brand-600 underline">ادخل السيشن 🎥</a></dd>
+                      </div>
+                    )}
                     {profile.show_payment && e.show_payment && (
                       <div className="flex justify-between">
                         <dt className="text-navy-700/70">دفع شهر {monthLabel}</dt>
@@ -408,10 +479,11 @@ export default function PortalPage() {
             </>
           )}
 
-          {profile.show_attendance && (
+          </>)}
+          {section === "attendance" && profile.show_attendance && (
             <>
-              <h2 className="mt-10 text-2xl font-extrabold text-navy-900">
-                ✅ الحضور <span className="text-lg font-bold text-navy-700/70">({presentCount} حضور من {attendance.length})</span>
+              <h2 className="text-2xl font-extrabold text-navy-900">
+                ✅ الحضور والغياب <span className="text-lg font-bold text-navy-700/70">({presentCount} حضور من {attendance.length})</span>
               </h2>
               {attendance.length === 0
                 ? <div className={`${cardCls} mt-4`}><p className="font-medium text-navy-700/85">لسه ما فيش جلسات مسجلة.</p></div>
@@ -441,9 +513,10 @@ export default function PortalPage() {
             </>
           )}
 
-          <h2 id="portal-reports" className="mt-10 scroll-mt-6 text-2xl font-extrabold text-navy-900">
+          {section === "reports" && (<>
+          <h2 id="portal-reports" className="scroll-mt-6 text-2xl font-extrabold text-navy-900">
             📋 تقاريري
-            {reports.filter((r) => !r.student_read).length > 0 && (
+            {unreadReports > 0 && (
               <span className="ms-2 rounded-full bg-red-500 px-3 py-1 text-sm font-extrabold text-white">
                 {reports.filter((r) => !r.student_read).length} جديد ✨
               </span>
@@ -457,7 +530,9 @@ export default function PortalPage() {
               teacherNames={Object.fromEntries(Object.values(teachersById).map((t) => [t.id, t.name]))} />
           </div>
 
-          <h2 id="portal-messages" className="mt-10 scroll-mt-6 text-2xl font-extrabold text-navy-900">
+          </>)}
+          {section === "messages" && (<>
+          <h2 id="portal-messages" className="scroll-mt-6 text-2xl font-extrabold text-navy-900">
             ✉️ رسائل إلى المدرس
             {unreadCount > 0 && <span className="ms-2 rounded-full bg-red-500 px-3 py-1 text-sm font-extrabold text-white">{unreadCount} جديدة</span>}
           </h2>
@@ -531,9 +606,11 @@ export default function PortalPage() {
               </>
             )}
           </div>
-        </>
+          </>)}
+          </div>
+        </div>
       )}
-      <MessageToast text={toast} onClick={openMessages} onDismiss={() => setToast("")} />
+      <MessageToast text={toast} onClick={openToast} onDismiss={() => setToast("")} />
     </main>
   );
 }
