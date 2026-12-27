@@ -19,6 +19,7 @@ import {
 import { isSupabaseConfigured, adminSignIn, adminSignOut, hasAdminSession } from "@/lib/supabase/client";
 import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
 import PortalManager from "@/components/admin/PortalManager";
+import AnalyticsOverview from "@/components/admin/AnalyticsOverview";
 
 const TOKEN_KEY = "mindforge-admin-token";
 const STATUSES = ["جديد", "حجز لم يكتمل", "تم التواصل", "مؤكد", "ملغي"];
@@ -48,7 +49,7 @@ export default function AdminBookingsPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("الكل");
   const [courseFilter, setCourseFilter] = useState("الكل");
-  const [tab, setTab] = useState<"overview" | "bookings" | "projects" | "operations" | "teachers" | "activity" | "payments" | "expenses">("overview");
+  const [tab, setTab] = useState<"overview" | "bookings" | "projects" | "operations" | "teachers" | "activity" | "payments" | "expenses" | "analytics">("overview");
 
   const load = useCallback(async (tok: string) => {
     setState("loading"); setError("");
@@ -191,6 +192,7 @@ export default function AdminBookingsPage() {
     teachers: "👨‍🏫 المدرسين",
     activity: "📜 نشاط الطلاب",
     expenses: "💸 النفقات والمرتبات",
+    analytics: "📈 إحصائيات الموقع",
   };
   const navItem = (key: typeof tab, label: string, badge?: number) => (
     <button key={key} onClick={() => setTab(key)}
@@ -236,6 +238,7 @@ export default function AdminBookingsPage() {
               <div className="min-w-max lg:min-w-0">
                 {navCategory("🌐 الموقع")}
                 {navItem("projects", "🏆 مشاريع طلابنا")}
+                {navItem("analytics", "📈 إحصائيات الموقع")}
               </div>
             </nav>
             <div className="mt-4 space-y-2 border-t border-navy-100/70 px-1 pt-4">
@@ -330,6 +333,14 @@ export default function AdminBookingsPage() {
         </>
       ) : tab === "projects" ? (
         <div className="mt-6"><StudentProjectsManager /></div>
+      ) : tab === "analytics" ? (
+        supabaseMode ? (
+          <div className="mt-6 space-y-6"><AnalyticsOverview /></div>
+        ) : (
+          <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
+            إحصائيات الموقع محتاجة Supabase متظبط ومسجل دخولك بحساب الأدمن.
+          </p>
+        )
       ) : tab === "operations" || tab === "teachers" || tab === "activity" || tab === "payments" || tab === "expenses" ? (
         supabaseMode ? <PortalManager section={tab} /> : (
           <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">

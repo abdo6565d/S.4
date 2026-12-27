@@ -6,6 +6,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import FacebookFloat from "@/components/layout/FacebookFloat";
 import ChatAssistant from "@/components/layout/ChatAssistant";
+import AnalyticsTracker from "@/components/layout/AnalyticsTracker";
 import PageTransition from "@/components/animations/PageTransition";
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Footer />
           <FacebookFloat />
           <ChatAssistant />
+          <AnalyticsTracker />
         </AppProviders>
       </body>
     </html>
