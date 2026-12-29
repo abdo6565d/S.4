@@ -31,7 +31,7 @@ export default function FacebookFloat() {
           </svg>
         </a>
         <a
-          href="https://wa.me/201116186866?text=%D8%A3%D9%87%D9%84%D9%8B%D8%A7%D8%8C%20%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B3%D8%AA%D9%81%D8%B3%D8%B1%20%D8%B9%D9%86%20%D9%83%D9%88%D8%B1%D8%B3%D8%A7%D8%AA%20Mindivora"
+          href="https://wa.me/201043153399?text=%D8%A3%D9%87%D9%84%D9%8B%D8%A7%D8%8C%20%D8%B9%D8%A7%D9%8A%D8%B2%20%D8%A3%D8%B3%D8%AA%D9%81%D8%B3%D8%B1%20%D8%B9%D9%86%20%D9%83%D9%88%D8%B1%D8%B3%D8%A7%D8%AA%20Mindivora"
           target="_blank"
           rel="noreferrer"
           aria-label={ar ? "تواصل معانا على واتساب" : "Contact us on WhatsApp"}

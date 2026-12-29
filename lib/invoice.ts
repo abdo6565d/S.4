@@ -211,7 +211,7 @@ export async function renderInvoiceCanvas(d: InvoiceData): Promise<HTMLCanvasEle
   ctx.save();
   ctx.direction = "ltr"; ctx.textAlign = "center"; ctx.fillStyle = MUTED;
   ctx.font = `600 27px ${FONT}`;
-  ctx.fillText("mindivora.online  •  WhatsApp: +20 111 618 6866", W / 2, y + 52);
+  ctx.fillText("mindivora.online  •  WhatsApp: +20 104 315 3399", W / 2, y + 52);
   ctx.restore();
 
   return canvas;
@@ -405,7 +405,7 @@ export async function renderSalaryInvoiceCanvas(d: SalaryInvoiceData): Promise<H
   ctx.save();
   ctx.direction = "ltr"; ctx.textAlign = "center"; ctx.fillStyle = MUTED;
   ctx.font = `600 27px ${FONT}`;
-  ctx.fillText("mindivora.online  •  WhatsApp: +20 111 618 6866", W / 2, y + 52);
+  ctx.fillText("mindivora.online  •  WhatsApp: +20 104 315 3399", W / 2, y + 52);
   ctx.restore();
   return canvas;
 }
