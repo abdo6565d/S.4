@@ -18,7 +18,7 @@ export function PriceLabel({ className = "", showBadge = false }: { className?: 
         {!showBadge && <span className="text-[12px] font-bold text-red-600">{lang === "ar" ? "خصم" : "Sale"}</span>}
         {showBadge && (
           <span className="rounded-full bg-red-600 px-2 py-0.5 text-[12px] font-extrabold text-white">
-            {lang === "ar" ? `خصم رأس السنة ${HOLIDAY_OFFER.discountPercent}%` : `New Year discount ${HOLIDAY_OFFER.discountPercent}%`}
+            {lang === "ar" ? `خصم رأس السنة ${HOLIDAY_OFFER.discountPercent}% حتى 7 يناير` : `New Year discount ${HOLIDAY_OFFER.discountPercent}% until Jan 7`}
           </span>
         )}
       </span>

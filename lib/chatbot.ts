@@ -11,9 +11,9 @@ export type ChatContext = { age?: number; courseSlug?: string };
 export type ChatReply = { text: string; context: ChatContext };
 
 export const KB_AR =
-  "Mindivora أكاديمية STEAM أونلاين للأطفال والشباب من 7 إلى 18 سنة. الكورسات: Robotics (5 مستويات)، Game Development (6)، Mobile Development (6)، Web Development (12)، 3D Design (11). مسارات السن: Web من 7-11 مستويات 1-3، 12-14 مستويات 4-7، 15-18 مستويات 8-12. و3D Design من 7-10 مستويات 1-3، 11-13 مستويات 4-6، 13-18 مستويات 7-11. المستوى الواحد 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع (4 أسابيع). المجموعة بحد أقصى 6 طلاب. السعر 980 جنيه للمستوى بدل 1400 بخصم رأس السنة 30%. فيه حصة تجريبية مجانية، وتقارير شهرية لولي الأمر. الحجز من صفحة الحجز في الموقع. كل الكورسات أونلاين بالكامل وشغالة طول الوقت على مدار السنة، مفيش مكان حضوري.";
+  "Mindivora أكاديمية STEAM أونلاين للأطفال والشباب من 7 إلى 18 سنة. الكورسات: Robotics (5 مستويات)، Game Development (6)، Mobile Development (6)، Web Development (12)، 3D Design (11). مسارات السن: Web من 7-11 مستويات 1-3، 12-14 مستويات 4-7، 15-18 مستويات 8-12. و3D Design من 7-10 مستويات 1-3، 11-13 مستويات 4-6، 13-18 مستويات 7-11. المستوى الواحد 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع (4 أسابيع). المجموعة بحد أقصى 6 طلاب. السعر 980 جنيه للمستوى بدل 1400 بخصم رأس السنة 30% حتى 7 يناير 2027. فيه حصة تجريبية مجانية، وتقارير شهرية لولي الأمر. الحجز من صفحة الحجز في الموقع. كل الكورسات أونلاين بالكامل وشغالة طول الوقت على مدار السنة، مفيش مكان حضوري.";
 export const KB_EN =
-  "Mindivora is an online STEAM academy for ages 7-18. Courses: Robotics (5 levels), Game Development (6), Mobile Development (6), Web Development (12), 3D Design (11). Age tracks: Web 7-11 levels 1-3, 12-14 levels 4-7, 15-18 levels 8-12. 3D Design 7-10 levels 1-3, 11-13 levels 4-6, 13-18 levels 7-11. Each level is 8 sessions, 90 minutes each, 2 per week (4 weeks). Max 6 students per group. Price EGP 980 per level instead of 1,400 (30% New Year discount). Free trial session available, monthly parent reports. Booking is on the website booking page. All courses are fully online and run all year round; there is no physical location.";
+  "Mindivora is an online STEAM academy for ages 7-18. Courses: Robotics (5 levels), Game Development (6), Mobile Development (6), Web Development (12), 3D Design (11). Age tracks: Web 7-11 levels 1-3, 12-14 levels 4-7, 15-18 levels 8-12. 3D Design 7-10 levels 1-3, 11-13 levels 4-6, 13-18 levels 7-11. Each level is 8 sessions, 90 minutes each, 2 per week (4 weeks). Max 6 students per group. Price EGP 980 per level instead of 1,400 (30% New Year discount until January 7, 2027). Free trial session available, monthly parent reports. Booking is on the website booking page. All courses are fully online and run all year round; there is no physical location.";
 
 export function normalize(s: string) {
   return s
@@ -75,8 +75,8 @@ export function parseAge(raw: string): number | undefined {
 
 function priceText(ar: boolean) {
   return ar
-    ? "سعر المستوى الواحد 980 جنيه بدل 1400 بخصم رأس السنة 30%، والمستوى 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع."
-    : "One level is EGP 980 instead of 1,400 (30% New Year discount): 8 sessions, 90 minutes each, 2 per week.";
+    ? "سعر المستوى الواحد 980 جنيه بدل 1400 بخصم رأس السنة 30% حتى 7 يناير 2027، والمستوى 8 حصص، الحصة 90 دقيقة، حصتين في الأسبوع."
+    : "One level is EGP 980 instead of 1,400 (30% New Year discount until January 7, 2027): 8 sessions, 90 minutes each, 2 per week.";
 }
 
 const trialAr = "احجز حصة تجريبية مجانية وهنقيّم مستواه ونبدأ من النقطة الصح.";

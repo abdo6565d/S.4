@@ -28,7 +28,7 @@ export const en = {
     title: "How a level works", step1: "Choose", step1Sub: "Pick a course and level",
     step2: "Book", step2Sub: "Fill parent & student details",
     step3: "Build", step3Sub: "8 sessions × 90 minutes, 2 per week, 4 weeks, online",
-    priceNote: "EGP 980 per level instead of EGP 1,400 — New Year discount 30%",
+    priceNote: "EGP 980 per level instead of EGP 1,400 — New Year discount 30% until January 7",
   },
   partners: { title: "Our Partners", sub: "Partners we are proud to build with.", empty: "Partnership announcements coming soon.", visitSite: "Visit the engine website", facebook: "Facebook page" },
   booking: {
@@ -59,7 +59,7 @@ export const en = {
     timezone: "Your timezone", courseInterest: "Course of interest",
     days: ["Saturday","Sunday","Monday","Tuesday","Wednesday","Thursday","Friday"],
   },
-  offer: { banner: "🎉 New Year discount 30% on all courses and levels — EGP 980 instead of EGP 1,400 per level. Limited places!", cta: "Book now" },
+  offer: { banner: "🎉 New Year discount 30% until January 7 — EGP 980 instead of EGP 1,400 per level on all courses and levels. Limited places!", cta: "Book now" },
   faq: {
     title: "Frequently Asked Questions about Learning at Mindivora", sub: "Everything you need to know before your child starts with us.",
     items: [
@@ -68,7 +68,7 @@ export const en = {
       ["Is there a free trial session?", "Yes! Book a free online trial session, pick a few times that suit you, and we will confirm one with you. Your child tries it first-hand before you decide."],
       ["What if my child misses a session?", "Do not worry — we follow up with you and help your child catch up so they do not fall behind the group, and we send you a summary of what was covered."],
       ["How will I follow my child's progress?", "We prepare a monthly report for every student so you always know exactly where your child's level stands: what they have learned, their strengths, and what they are working on next. At the end of each level your child also builds a final project and presents it, so you see the result of their work yourself."],
-      ["How does payment work?", "After you book, we contact you to confirm the time and agree on the payment method that suits you. A level is EGP 980 instead of EGP 1,400 with the New Year discount."],
+      ["How does payment work?", "After you book, we contact you to confirm the time and agree on the payment method that suits you. A level is EGP 980 instead of EGP 1,400 with the 30% New Year discount until January 7."],
       ["Is my child's age suitable?", "Our courses are for children and teens aged 7 and up, and each course is split into levels by age and stage, so your child starts exactly at the right point."],
       ["What is the final project?", "At the end of each level your child builds a complete real project on their own — a robot, a game, an app, a website, or a 3D model — and presents it in a showcase session. It is your practical proof of what they learned."],
     ],

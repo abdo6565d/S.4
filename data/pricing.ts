@@ -11,9 +11,9 @@ export const PRICING = {
   pricePerSession: 175,
 } as const;
 
-/** New Year offer: 980 EGP instead of 1,400 (30% off).
+/** New Year offer: 980 EGP instead of 1,400 (30% off), until 7 January 2027.
  *  Set enabled:false to go back to the full price everywhere. */
-export const HOLIDAY_OFFER = { enabled: true, pricePerLevel: 980, discountPercent: 30 } as const;
+export const HOLIDAY_OFFER = { enabled: true, pricePerLevel: 980, discountPercent: 30, endsOn: "2027-01-07" } as const;
 
 export const DEFAULT_SETTINGS: Settings = {
   sessions_per_level: PRICING.sessionsPerLevel,
