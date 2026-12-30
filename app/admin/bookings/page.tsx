@@ -20,6 +20,7 @@ import { isSupabaseConfigured, adminSignIn, adminSignOut, hasAdminSession } from
 import StudentProjectsManager from "@/components/admin/StudentProjectsManager";
 import PortalManager from "@/components/admin/PortalManager";
 import AnalyticsOverview from "@/components/admin/AnalyticsOverview";
+import SteamivoraStatsOverview from "@/components/admin/SteamivoraStatsOverview";
 
 const TOKEN_KEY = "mindforge-admin-token";
 const STATUSES = ["جديد", "حجز لم يكتمل", "تم التواصل", "مؤكد", "ملغي"];
@@ -335,7 +336,7 @@ export default function AdminBookingsPage() {
         <div className="mt-6"><StudentProjectsManager /></div>
       ) : tab === "analytics" ? (
         supabaseMode ? (
-          <div className="mt-6 space-y-6"><AnalyticsOverview /></div>
+          <div className="mt-6 space-y-6"><SteamivoraStatsOverview /><AnalyticsOverview /></div>
         ) : (
           <p className="mt-6 rounded-2xl bg-amber-50 px-5 py-4 font-semibold text-amber-800 ring-1 ring-amber-200">
             إحصائيات الموقع محتاجة Supabase متظبط ومسجل دخولك بحساب الأدمن.
