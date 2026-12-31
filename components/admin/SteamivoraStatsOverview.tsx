@@ -51,7 +51,7 @@ export default function SteamivoraStatsOverview() {
   useEffect(() => {
     let alive = true;
     // عدد التنزيلات من GitHub Releases — لو فشل، الصفحة تكمل عادي.
-    void fetch("https://api.github.com/repos/abdo6565d/Steam-Lab/releases?per_page=100")
+    void fetch("https://api.github.com/repos/abdo6565d/S_3La/releases?per_page=100")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((releases: { tag_name: string; assets?: { name: string; download_count: number }[] }[]) => {
         if (!alive || !Array.isArray(releases)) return;
